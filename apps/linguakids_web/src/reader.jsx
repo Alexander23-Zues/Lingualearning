@@ -81,11 +81,16 @@ export function MaterialReader({
     game = material.kind === "game";
   const current = quiz ? questions[page] : pages[page];
   const count = quiz ? questions.length : game ? 1 : pages.length;
+  const guidedStory = guidedStep && material.kind === 'story';
+  const readingTotal = guidedStep?.reading_total ?? 0;
+  const readingChecked = guidedStep?.reading_checked ?? 0;
+  const readingComplete = !guidedStory || guidedStep.teacher_approved ||
+    (readingTotal > 0 && readingChecked >= readingTotal);
   const complete = quiz
     ? questions.length > 0 && questions.every((q) => answers[q.id])
     : game
       ? pairs.length > 0 && pairs.every((p) => answers[p.en] === p.fil)
-      : page === pages.length - 1 && (!guidedStep || visited.size === pages.length);
+      : page === pages.length - 1 && (!guidedStep || visited.size === pages.length) && readingComplete;
   useEffect(
     () => () => {
       stopSpeech();
@@ -288,6 +293,13 @@ export function MaterialReader({
               </div>
             )}
             {action.error && <Notice error>{action.error}</Notice>}
+            {guidedStory && !readingComplete && (
+              <p className="story-practice-note" role="status">
+                {readingTotal > 0
+                  ? uiText('Reading checks: {0} of {1} complete. Record and tap “Check my reading” for the remaining English parts.', [readingChecked, readingTotal])
+                  : uiText('Ask your teacher to add English reading text for this story.')}
+              </p>
+            )}
             <div className="modal-actions">
               <Button variant="secondary" onClick={onClose}>{uiText("Close")}</Button>
               <Button disabled={!complete || action.busy} onClick={finish}>

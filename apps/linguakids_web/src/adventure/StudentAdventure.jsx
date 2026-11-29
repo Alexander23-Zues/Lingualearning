@@ -79,13 +79,14 @@ export function StudentAdventure({Reader}){
   }
   const backToTeacher=()=>{stopSpeech();navigate('/adult-unlock');};
   if(!child||!state)return <main className="startup-error"><Loading text="Opening your adventure…"/>{error&&<><Notice error>{error}</Notice><Button onClick={load} disabled={loading}>Try again</Button></>}<Button variant="secondary" onClick={backToTeacher}>← Back to teacher</Button></main>;
+  const selectedStep=selected&&state.adventure.stages.flatMap(stage=>stage.steps).find(step=>step.id===selected.step.id);
   const pending=state.adventure.stages.some(s=>s.steps.some(step=>step.status==='pending_online_scoring'));
   const connection=pending?'awaiting-scoring':repository.collection?'offline-collection':online?'online':'offline';
   return <>
     <AdventureMap student={child.child} adventure={state.adventure} stars={state.stars||0} rewards={state.rewards} connection={connection}
       reducedMotion={child.child.preferences?.reduced_motion===true} onStart={start} onTeacher={backToTeacher} onChooseStart={async stageId=>{setLoading(true);try{const adventure=await repository.studentRpc('student_choose_adventure_start',{p_stage_id:stageId,p_revision:state.adventure.revision},child.token);setState(current=>({...current,adventure}));await load();}finally{setLoading(false);}}} onRefresh={load} busy={loading} error={error}/>
     {earned.length>0&&!selected&&<Modal title="Bagong mission badge!" onClose={()=>setEarned([])}><MissionCelebration badges={earned}/><Button onClick={()=>setEarned([])}>Magpatuloy sa mapa</Button></Modal>}
-    {selected&&<Reader key={`${selected.step.id}:${round}`} material={selected.material} student guidedStep={selected.step}
+    {selected&&<Reader key={`${selected.step.id}:${round}`} material={selected.material} student guidedStep={selectedStep||selected.step}
       initialLanguage="en" initialGameMode={selected.step.mode||'matching'} onComplete={finish}
       onReadingUpdate={result=>{const adventure=result.adventure_evidence?.adventure;if(adventure)setState(current=>({...current,adventure}));}}
       onRetry={()=>setRound(value=>value+1)} onClose={()=>{setSelected(null);clearLink();void load();}}/>}
