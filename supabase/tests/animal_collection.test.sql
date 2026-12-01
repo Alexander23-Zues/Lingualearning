@@ -14,7 +14,7 @@ begin
         end loop;
       end if;
     end loop;
-    insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data) values(teacher,'animal-fixture@example.invalid',now(),'{"name":"Animal Collection Fixture"}');
+    insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data) values(teacher,'animal-fixture@example.invalid',now(),'{"name":"Animal Collection Fixture","school_name":"Synthetic School","grade_levels":[1]}');
     perform set_config('request.jwt.claim.sub',teacher::text,true);
     perform set_config('request.jwt.claim.role','authenticated',true);
     perform set_config('request.jwt.claims',jsonb_build_object('sub',teacher,'role','authenticated')::text,true);

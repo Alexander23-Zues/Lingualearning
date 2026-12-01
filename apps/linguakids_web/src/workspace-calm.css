@@ -52,7 +52,6 @@
 .garden-letter-grid .garden-letter { position: static; transform: none; justify-self: center; }
 .garden-tools { display: flex; justify-content: center; gap: 4px; flex-wrap: wrap; margin: 12px 0 0; }
 .garden-tools .button { min-height: 44px; padding: 8px 12px; color: #315e45; font-size: .82rem; }
-.garden-feedback { min-height: 40px; margin: 5px 0 12px; font-size: .82rem; line-height: 1.5; }
 .garden-check { width: 100%; justify-content: center; min-height: 46px; background: #397c59; }
 .garden-check:hover { background: #2b6043; }
 .garden-done { font-weight: 650; font-size: .9rem; line-height: 1.6; }
@@ -101,7 +100,7 @@ dialog:has(.word-garden) .game-mode-note { margin: -4px 0 12px; }
 .garden-letters { width: min(100%,220px); }
 .garden-letter-grid { width: 100%; }
 .garden-tools { margin-top: 4px; }
-.garden-feedback { min-height: 25px; margin: 0 0 8px; }
+
 @media(max-width:600px) {
   .student-page .friend-grid > button { grid-template-columns: 44px minmax(0,1fr); gap: 0 7px; padding: 10px; }
   .student-page .friend-grid .friend-art { width: 44px; height: 44px; border-radius: 8px; }

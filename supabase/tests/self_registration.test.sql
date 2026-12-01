@@ -25,7 +25,7 @@ begin
  for g in 1..6 loop
   u:=gen_random_uuid();ids:=array_append(ids,u);
   insert into auth.users(id,email,raw_user_meta_data) values(u,u::text||'@fixture.invalid',
-   jsonb_build_object('grade_levels',jsonb_build_array(g),'name','Synthetic teacher',
+   jsonb_build_object('school_name','Synthetic School','grade_levels',jsonb_build_array(g),'name','Synthetic teacher',
     'role','administrator','account_kind','review','teacher_approved_by',admin_id,'invitation_code','forged'));
   if not exists(select 1 from public.profiles where id=u and role='educator' and account_kind='teacher'
    and registered_grade=g and grade_levels=array[g]::smallint[] and teacher_approved_by is null) then
@@ -36,7 +36,7 @@ begin
    raise exception 'Unverified account gained classroom access';end if;
  end loop;
  insert into auth.users(id,email,raw_user_meta_data)
- values(second_teacher,'second-teacher@fixture.invalid','{"grade_levels":[1]}');
+ values(second_teacher,'second-teacher@fixture.invalid','{"name":"Second synthetic teacher","school_name":"Synthetic School","grade_levels":[1]}');
  if not exists(select 1 from public.profiles where id=second_teacher and registered_grade=1
   and grade_levels=array[1]::smallint[] and account_kind='teacher') then
   raise exception 'Second signup did not get its own Grade 1 profile';end if;
@@ -45,7 +45,7 @@ begin
 
  for invalid in select value from jsonb_array_elements('[[],[0],[7],[1,2],null,{},[null],[1.5],["Other"]]') loop
   denied:=false;
-  begin insert into auth.users(email,raw_user_meta_data) values(gen_random_uuid()::text||'@fixture.invalid',jsonb_build_object('grade_levels',invalid));
+  begin insert into auth.users(email,raw_user_meta_data) values(gen_random_uuid()::text||'@fixture.invalid',jsonb_build_object('name','Synthetic teacher','school_name','Synthetic School','grade_levels',invalid));
   exception when invalid_parameter_value then denied:=true;end;
   if not denied then raise exception 'Invalid grade input accepted: %',invalid;end if;
  end loop;
@@ -68,7 +68,7 @@ begin
   denied:=false;
   begin update public.profiles set registered_grade=case when g=6 then 1 else g+1 end,
    grade_levels=array[case when g=6 then 1 else g+1 end]::smallint[] where id=ids[g];
-  exception when raise_exception then denied:=true;end;
+  exception when raise_exception or insufficient_privilege then denied:=true;end;
   if not denied then raise exception 'Teacher changed fixed grade';end if;
   denied:=false;
   begin perform public.admin_grade_roster();exception when insufficient_privilege then denied:=true;end;

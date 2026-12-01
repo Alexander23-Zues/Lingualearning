@@ -245,8 +245,18 @@ export function download(name, content, type = "application/json") {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+export function quizQuestionSetRevision(value) {
+  const revision = value.quiz_application_revision ??
+    (value.material_id ? value.material_snapshot : value)?.body?.quiz_application_revision;
+  return Number.isInteger(revision) && revision > 0 ? revision : 0;
+}
+export function reportedMaterialVersion(value) {
+  const version = value.material_version ?? value.version ?? 1;
+  const revision = quizQuestionSetRevision(value);
+  return revision ? `${version}.${revision}` : String(version);
+}
 export function quizIdentity(value) {
-  return `${value.material_id || value.id}:${value.grade_level ?? 0}:${value.quiz_number ?? "legacy"}:v${value.material_version ?? value.version ?? 1}`;
+  return `${value.material_id || value.id}:${value.grade_level ?? 0}:${value.quiz_number ?? "legacy"}:v${reportedMaterialVersion(value)}`;
 }
 export function recordedQuizAttempts(data) {
   const byId = new Map((data.materials || []).map((m) => [m.id, m])),
@@ -285,8 +295,16 @@ export function latestQuizAttempts(attempts) {
   return [...map.values()];
 }
 export function gradebookMatrix(data, children, grade = "") {
-  const latest = latestQuizAttempts(recordedQuizAttempts(data)),
+  const recorded = recordedQuizAttempts(data),
+    latest = latestQuizAttempts(recorded),
+    best = new Map(),
     columns = new Map();
+  for (const attempt of recorded) {
+    if (attempt.assessment_type === 'pending_online_scoring' || attempt.correct_count == null || !(attempt.total_count > 0)) continue;
+    const key = attempt.child_id + ':' + quizIdentity(attempt);
+    const previous = best.get(key);
+    if (!previous || attempt.correct_count * previous.total_count > previous.correct_count * attempt.total_count) best.set(key, attempt);
+  }
   for (const m of learningShelf(data.materials || []))
     if (m.kind === "quiz" && ["published", "classroom"].includes(m.status)) {
       const key = quizIdentity(m);
@@ -299,7 +317,8 @@ export function gradebookMatrix(data, children, grade = "") {
         id: a.material_id,
         key,
         title: a.material_title,
-        version: a.material_version,
+        version: a.material_version ?? a.version,
+        quiz_application_revision: quizQuestionSetRevision(a),
         kind: "quiz",
         grade_level: a.grade_level,
         quiz_number: a.quiz_number,
@@ -337,6 +356,7 @@ export function gradebookMatrix(data, children, grade = "") {
             kind: "score",
             text: `${attempt.correct_count}/${attempt.total_count}`,
             attempt,
+            best: best.get(child.id + ':' + m.key),
           };
         const assigned = !m.historical && materialAvailableFor(m, child);
         return {

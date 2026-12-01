@@ -4,7 +4,7 @@ import {mergeRecordedAttempts,quizPercent,quizVersionKey} from './teacher-progre
 export const missionGroups=[
  {key:'not-started',label:'Ready to start',color:'#6366f1',states:['not-started']},
  {key:'in-progress',label:'In progress',color:'#0891b2',states:['in-progress']},
- {key:'needs-attention',label:'Needs attention',color:'#d97706',states:['reading-review','quiz-retry','pending-scoring','placement-review']},
+ {key:'needs-attention',label:'Needs attention',color:'#d97706',states:['reading-retry','quiz-retry','pending-scoring']},
  {key:'completed',label:'Completed',color:'#059669',states:['completed']},
  {key:'not-ready',label:'Unavailable / not prepared',color:'#94a3b8',states:['unavailable','unprepared']},
 ];

@@ -9,15 +9,16 @@ begin
   if has_table_privilege('authenticated','private.initial_administrator_invitation','SELECT') then
     raise exception 'Invitation table is exposed to signed-in accounts';
   end if;
+  insert into private.initial_administrator_invitation(singleton,email,expires_at)
+  values(true,'admin-setup-test@example.invalid',now()+interval '1 hour')
+  on conflict(singleton) do update set email=excluded.email,expires_at=excluded.expires_at,claimed_by=null,claimed_at=null;
   insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data) values
     ('b7130000-0000-4000-8000-000000000001','admin-setup-test@example.invalid',null,'{"name":"Setup Test","role":"administrator"}'),
-    ('b7130000-0000-4000-8000-000000000002','educator-setup-test@example.invalid',now(),'{"name":"Educator Test","role":"administrator"}');
+    ('b7130000-0000-4000-8000-000000000002','educator-setup-test@example.invalid',now(),'{"name":"Educator Test","role":"administrator","school_name":"Synthetic School","grade_levels":[1]}');
   if exists(select 1 from public.profiles where id in (
     'b7130000-0000-4000-8000-000000000001','b7130000-0000-4000-8000-000000000002') and role<>'educator') then
     raise exception 'Signup metadata can select a privileged role';
   end if;
-  update private.initial_administrator_invitation
-  set email='admin-setup-test@example.invalid',claimed_by=null,claimed_at=null,expires_at=now()+interval '1 hour';
 end $$;
 
 select set_config('request.jwt.claim.sub','b7130000-0000-4000-8000-000000000002',true);
@@ -39,7 +40,7 @@ begin
   if not denied then raise exception 'Client can choose a privileged audit event'; end if;
   denied:=false;
   begin update public.profiles set role='administrator' where id=auth.uid();
-  exception when raise_exception then denied:=true; end;
+  exception when raise_exception or insufficient_privilege then denied:=true; end;
   if not denied then raise exception 'Educator can promote its profile'; end if;
   perform public.record_account_event('session_started');
   perform public.record_account_event('session_started');

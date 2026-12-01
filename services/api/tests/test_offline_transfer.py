@@ -6,8 +6,9 @@ from app.offline_transfer import validate_archive
 OWNER='00000000-0000-0000-0000-000000000001';CHILD='00000000-0000-0000-0000-000000000002'
 def user():return CurrentUser(id=UUID(OWNER),email='owner@school.test',name='Owner',role='educator',status='active',grade_levels=[1])
 def document():return {'format':'linguakids-field-collection-v2','account_id':OWNER,'device_id':OWNER,'package_id':OWNER,'students':[{'id':CHILD,'adult_id':OWNER,'nickname':'Demo child','grade_level':1,'learning_level':'beginner'}],'attempts':[],'recordings':[]}
-def archive(doc=None,extra=None,corrupt=False):
- files={'collection.json':json.dumps(doc or document()).encode(),**(extra or {})};m={n:{'bytes':len(b),'sha256':hashlib.sha256(b).hexdigest()} for n,b in files.items()}
+_DEFAULT_DOCUMENT = object()
+def archive(doc=_DEFAULT_DOCUMENT,extra=None,corrupt=False):
+ files={'collection.json':json.dumps(document() if doc is _DEFAULT_DOCUMENT else doc).encode(),**(extra or {})};m={n:{'bytes':len(b),'sha256':hashlib.sha256(b).hexdigest()} for n,b in files.items()}
  if corrupt:m['collection.json']['sha256']='0'*64
  out=io.BytesIO()
  with zipfile.ZipFile(out,'w') as z:
@@ -16,6 +17,169 @@ def archive(doc=None,extra=None,corrupt=False):
  return out.getvalue()
 def test_accepts_owner_backup_without_exposing_marking_keys():
  assert validate_archive(archive(),user())['students'][0]['id']==CHILD
+
+
+@pytest.mark.parametrize('contents', [
+ [], None, 'not a document', {'students': []},
+ {**document(), 'students': [123]}, {**document(), 'device_id': 123},
+])
+def test_malformed_backup_returns_readable_422(contents):
+ import asyncio
+ from fastapi import HTTPException, UploadFile
+ from app.offline_transfer import import_backup
+
+ with pytest.raises(HTTPException) as error:
+  asyncio.run(import_backup(user(), UploadFile(file=io.BytesIO(archive(contents)))))
+ assert error.value.status_code == 422
+ assert error.value.detail.startswith('Invalid offline backup:')
+
+
+def daily_document():
+ data = document()
+ data['translation_practice_starts'] = {
+  CHILD: {'first_day':'2025-12-01', 'sequence_start_day':None},
+ }
+ data['translation_practice'] = {CHILD: {
+  '2025-12-01': {'grade_level':1, 'completed':10},
+  '2025-12-02': {'grade_level':1, 'completed':4, 'exercise_version':2},
+ }}
+ return data
+
+
+@pytest.mark.parametrize('field,replacement', [
+ ('translation_practice', []),
+ ('translation_practice', {OWNER:{}}),
+ ('translation_practice', {CHILD:{'2025-12-01':{'grade_level':1,'completed':11}}}),
+ ('translation_practice', {CHILD:{'2025-12-01':{'grade_level':1,'completed':True}}}),
+ ('translation_practice', {CHILD:{'2200-12-01':{'grade_level':1,'completed':1}}}),
+ ('translation_practice', {CHILD:{'2025-12-01':{'grade_level':1,'completed':5,'exercise_version':3}}}),
+ ('translation_practice', {CHILD:{'2025-12-01':{'grade_level':1,'completed':5,'exercise_sequence_start_day':'2025-12-02'}}}),
+ ('translation_practice_starts', {CHILD:{'first_day':'2025-12-01','sequence_start_day':'2025-12-02'}}),
+ ('translation_practice_starts', {CHILD:{'first_day':'2025-12-02','sequence_start_day':None}}),
+])
+def test_invalid_daily_practice_is_rejected_before_any_transfer(field,replacement):
+ data = daily_document()
+ data[field] = replacement
+ with pytest.raises(ValueError, match='[Dd]aily translation'):
+  validate_archive(archive(data),user())
+
+
+def test_daily_practice_keeps_an_explicit_calendar_anchor_and_backfills_old_rows():
+ data=daily_document()
+ data['translation_practice_starts'][CHILD]['sequence_start_day']='2025-12-01'
+ data['translation_practice'][CHILD]['2025-12-02']['exercise_sequence_start_day']=None
+ validated=validate_archive(archive(data),user())['translation_practice'][CHILD]
+ assert validated['2025-12-01']['exercise_sequence_start_day']=='2025-12-01'
+ assert validated['2025-12-02']['exercise_sequence_start_day'] is None
+
+
+def test_daily_practice_transfer_keeps_first_day_versions_and_is_idempotent(monkeypatch):
+ import asyncio
+ from types import SimpleNamespace
+ import httpx
+ from fastapi import UploadFile
+ from app import offline_transfer as transfer
+
+ data = daily_document()
+ original = archive(data)
+ state = {'archive':None,'daily_writes':[]}
+
+ class Client:
+  async def post(self,url,**kwargs):
+   async for _ in kwargs['content']:pass
+   return httpx.Response(200,request=httpx.Request('POST',url))
+  async def aclose(self):pass
+
+ class Backend:
+  client = Client()
+  async def _request(self,method,path,**kwargs):
+   if path=='child_profiles':return data['students']
+   if path=='rpc/transfer_daily_translation':
+    state['daily_writes'].append(kwargs['json'])
+    return {'learners_started':1,'days_saved':2}
+   assert path=='offline_collection_archives'
+   if method=='GET':return [state['archive']] if state['archive'] else []
+   if method=='POST':
+    state['archive']={'id':OWNER,'status':'saved','result':{}}
+    return [state['archive']]
+   assert method=='PATCH'
+   state['archive'].update(kwargs['json'])
+
+ monkeypatch.setattr(transfer,'service',lambda _:Backend())
+ settings = SimpleNamespace(supabase_url='https://example.test',supabase_secret_key='synthetic-key')
+
+ async def scenario():
+  first=await transfer.import_backup(user(),UploadFile(file=io.BytesIO(original)),None,settings)
+  second=await transfer.import_backup(user(),UploadFile(file=io.BytesIO(original)),None,settings)
+  assert first['translation_practice_days_transferred']==2
+  assert first['translation_practice_starts_transferred']==1
+  assert not first['items_needing_review']
+  assert second['repeated'] and second['translation_practice_days_transferred']==0
+  assert second['translation_practice_starts_transferred']==0
+  assert state['daily_writes']==[{
+   'p_owner':OWNER,
+   'p_history':{
+    CHILD:{'first_day':'2025-12-01','legacy_sequence':True,'days':{
+     '2025-12-01':{'grade_level':1,'completed':10,'exercise_version':1,'exercise_sequence_start_day':None},
+     '2025-12-02':{'grade_level':1,'completed':4,'exercise_version':2,'exercise_sequence_start_day':None},
+    }},
+   },
+  }]
+
+ asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('older_revision', [0, 1])
+def test_transfer_keeps_changed_quiz_sets_for_review(monkeypatch,older_revision):
+ import asyncio
+ from types import SimpleNamespace
+ import httpx
+ from fastapi import UploadFile
+ from app import offline_transfer as transfer
+
+ data=document()
+ material='00000000-0000-0000-0000-000000000003'
+ data['attempts']=[{
+  'child_id':CHILD,'grade_level':1,'material_id':material,'material_version':1,
+  'submission_id':'00000000-0000-0000-0000-000000000004','answers':{'q':'option'},
+  'material_snapshot':{'body':{'quiz_application_revision':older_revision}},
+ }]
+ calls=[]
+
+ class Client:
+  async def post(self,url,**kwargs):
+   if 'rest/v1/rpc/student_complete_material' in url:
+    calls.append(kwargs['json'])
+   return httpx.Response(200,json={},request=httpx.Request('POST',url))
+  async def aclose(self):pass
+
+ class Backend:
+  client=Client()
+  async def _request(self,method,path,**kwargs):
+   if path=='child_profiles':return data['students']
+   if method=='GET':return []
+   if method=='POST':return [{'id':OWNER,'status':'saved'}]
+
+ class Gateway:
+  async def _request(self,method,path,**kwargs):
+   if path=='learning_attempts':return []
+   if path=='learning_materials':
+    assert 'quiz_application_revision:body->quiz_application_revision' in kwargs['params']['select']
+    return [{'id':material,'grade_level':1,'version':1,'status':'published','kind':'quiz','quiz_application_revision':1}]
+   if path=='rpc/open_child_session':return {'token':'synthetic-child-token'}
+   raise AssertionError(path)
+
+ monkeypatch.setattr(transfer,'service',lambda _:Backend())
+ result=asyncio.run(transfer.import_backup(user(),UploadFile(file=io.BytesIO(archive(data))),
+  Gateway(),SimpleNamespace(supabase_url='https://example.test',supabase_secret_key='synthetic',supabase_publishable_key='synthetic')))
+ if older_revision==0:
+  assert calls==[]
+  assert 'quiz questions have changed' in result['pending_details'][0]['reason']
+  assert result['activities_added_this_transfer']==0
+ else:
+  assert calls[0]['p_answers']=={'q':'option'}
+  assert result['activities_added_this_transfer']==1
+  assert result['items_needing_review']==0
 
 @pytest.mark.parametrize(('avatar','expected'),[(None,'owl'),('turtle','turtle')])
 def test_transfer_accepts_legacy_student_profile_with_optional_fields(monkeypatch,avatar,expected):
@@ -73,6 +237,24 @@ def test_duplicate_student_id_rejected():
 def test_audio_cannot_be_assigned_to_another_learner():
  d=document();d['recordings']=[{'id':OWNER,'child_id':OWNER,'file':'audio/'+OWNER+'.wav','sha256':hashlib.sha256(b'audio').hexdigest()}]
  with pytest.raises(ValueError,match='another student'):validate_archive(archive(d,{'audio/'+OWNER+'.wav':b'audio'}),user())
+
+def test_review_recording_filters_by_learner_and_exact_story_step():
+ import asyncio
+ from app.recording_review import recordings
+
+ class Gateway:
+  async def _request(self,method,resource,params):
+   if resource=='child_profiles':
+    assert params['adult_id']=='eq.'+OWNER
+    return [{'id':CHILD,'grade_level':1,'active':True}]
+   return [{'id':'archive','result':{'recording_index':[
+    {'id':'match','child_id':CHILD,'adventure_step_id':'selected:1:read','audio_object_path':'private'},
+    {'id':'other-story','child_id':CHILD,'adventure_step_id':'previous:1:read'},
+    {'id':'other-learner','child_id':OWNER,'adventure_step_id':'selected:1:read'},
+   ]}}]
+
+ result=asyncio.run(recordings(UUID(CHILD),user(),offset=0,step_id='selected:1:read',gateway=Gateway()))
+ assert [row['id'] for row in result['items']]==['match']
 def test_changed_manifest_cannot_hide_extra_file():
  raw=archive();out=io.BytesIO(raw)
  with zipfile.ZipFile(out,'a') as z:z.writestr('hidden.txt','x')
@@ -89,6 +271,10 @@ def test_retry_skips_existing_baselines_before_applying_batch_limit(monkeypatch)
  from fastapi import UploadFile
  from app import offline_transfer as transfer
  doc=document();doc['classroom_records']=[{'kind':'reading_assessment','owner_id':OWNER,'data':{'child_id':CHILD,'grade_level':1,'source_key':f'test:{i}'}} for i in range(101)]
+ observation={'passage':'Fictional form A','words_attempted':40,'miscues':4,'seconds':30,
+              'comprehension_correct':0,'comprehension_total':5}
+ doc['classroom_records'][-1].update(kind='english_assessment')
+ doc['classroom_records'][-1]['data']['observation']=observation
  class Client:
   async def post(self,*args,**kwargs):return httpx.Response(200,json={},request=httpx.Request('POST','https://example.test'))
   async def aclose(self):pass
@@ -105,10 +291,11 @@ def test_retry_skips_existing_baselines_before_applying_batch_limit(monkeypatch)
     key=kwargs['params']['data->>source_key'][3:]
     row=next(r for r in doc['classroom_records'] if r['data']['source_key']==key)
     return [{'data':row['data']}] if key!='test:100' else []
-   self.saved.append(kwargs['json']['p_data']['source_key'])
+   self.saved.append((path,kwargs['json']['p_data']))
  gateway=Gateway();monkeypatch.setattr(transfer,'service',lambda settings:Backend())
  result=asyncio.run(transfer.import_backup(user(),UploadFile(file=io.BytesIO(archive(doc))),gateway,SimpleNamespace(supabase_url='https://example.test',supabase_secret_key='synthetic-key')))
- assert result['reading_baselines_transferred']==1 and gateway.saved==['test:100']
+ assert result['reading_baselines_transferred']==1
+ assert gateway.saved==[('rpc/save_english_assessment',{'source_key':'test:100','observation':observation})]
  assert result['items_needing_review']==0
 
 def test_all_grade_account_cannot_mislabel_student_baseline_grade():
@@ -116,9 +303,10 @@ def test_all_grade_account_cannot_mislabel_student_baseline_grade():
  owner=user();owner.grade_levels=[1,2,3,4,5,6]
  with pytest.raises(ValueError,match='another classroom'):validate_archive(archive(d),owner)
 
+@pytest.mark.parametrize('tutorial',[False,True])
 @pytest.mark.parametrize('changed_sequence',[False,True])
 @pytest.mark.parametrize('inactive',[False,True])
-def test_guided_backup_replays_through_mission_checker_or_stays_pending(monkeypatch,changed_sequence,inactive):
+def test_guided_backup_replays_through_mission_checker_or_stays_pending(monkeypatch,changed_sequence,inactive,tutorial):
  import asyncio,httpx
  from types import SimpleNamespace
  from fastapi import UploadFile
@@ -128,6 +316,7 @@ def test_guided_backup_replays_through_mission_checker_or_stays_pending(monkeypa
  cloud={'revision':1,'stages':[{'id':'mission-1','steps':[step]}]}
  doc=document();doc['students'][0]['active']=not inactive;doc['attempts']=[{'submission_id':sid,'material_id':mid,'material_version':1,'grade_level':1,'child_id':CHILD,'answers':{},'adventure_step_id':step['id'],'adventure_revision':1,'correct_count':999}]
  doc['adventure']={'paths':{'1':{**cloud,'revision':2 if changed_sequence else 1}}}
+ if tutorial:doc['adventure']['tutorials']={CHILD:True}
  calls=[]
  class Client:
   async def post(self,url,**kwargs):
@@ -153,11 +342,21 @@ def test_guided_backup_replays_through_mission_checker_or_stays_pending(monkeypa
    raise AssertionError(path)
  monkeypatch.setattr(transfer,'service',lambda settings:Backend())
  result=asyncio.run(transfer.import_backup(user(),UploadFile(file=io.BytesIO(archive(doc))),Gateway(),SimpleNamespace(supabase_url='https://example.test',supabase_secret_key='synthetic-key',supabase_publishable_key='synthetic-publishable')))
+ if tutorial and not inactive:
+  tutorial_call=calls.pop(0)
+  assert tutorial_call[0].endswith('/rpc/student_complete_tutorial') and tutorial_call[1]=={'p_token':'synthetic-token'}
+  assert result['tutorials_synced']==1
+ else:
+  assert result['tutorials_synced']==0
  if changed_sequence or inactive:
-  assert not calls and result['items_needing_review']==1 and result['activities_added_this_transfer']==0
+  assert not calls and result['items_needing_review']>=1 and result['activities_added_this_transfer']==0
  else:
   assert calls[0][0].endswith('/rpc/student_adventure_complete')
   assert calls[0][1]['p_step_id']==step['id'] and result['guided_responses_checked']==1 and result['activities_added_this_transfer']==1
+
+def test_rejects_tutorial_completion_for_learner_outside_archive():
+ d=document();d['adventure']={'tutorials':{OWNER:True}}
+ with pytest.raises(ValueError,match='Invalid tutorial completions'):validate_archive(archive(d),user())
 
 def test_saved_backup_resumes_after_reading_review_without_duplicate_results(monkeypatch):
  import asyncio,httpx

@@ -34,8 +34,22 @@ def verified_manifest(root: Path) -> dict:
     return manifest
 
 
+def mission_phrases():
+    import unicodedata
+    pairs = json.loads(Path(__file__).with_name('mission-phrases.json').read_text(encoding='utf-8'))
+    choices = {}
+    for english, filipino in pairs:
+        for language, source, target in [('en', english, filipino), ('fil', filipino, english)]:
+            choices.setdefault((language, unicodedata.normalize('NFC', source)), set()).add(target)
+    return {key: next(iter(values)) for key, values in choices.items() if len(values) == 1}
+
+
 class ModelRuntime:
     def __init__(self, package_path: Path):
+        self.phrases = mission_phrases()
+        self.manifest = verified_manifest(package_path)
+        self.manifest_checksum = file_sha256(package_path / 'manifest.json')
+
         import torch
         from transformers import AutoConfig, AutoTokenizer
 
@@ -43,36 +57,18 @@ class ModelRuntime:
         self.model_lock = Lock()
         self.model_direction = None
         self.model = None
-        self.use_helsinki = False
-        try:
-            self.manifest = verified_manifest(package_path)
-            self.manifest_checksum = file_sha256(package_path / 'manifest.json')
-            self.paired = self.manifest.get('architecture') == 'marian-pair'
-            locations = {}
-            for direction in (('en_to_fil', 'fil_to_en') if self.paired else ('shared',)):
-                path = (package_path / (direction if self.paired else 'model')).resolve()
-                if not path.is_relative_to(package_path.resolve()):
-                    raise ValueError('Invalid model directory.')
-                AutoConfig.from_pretrained(path, local_files_only=True, trust_remote_code=False)
-                locations[direction] = path
-            self.locations = locations
-            self.tokenizers = {
-                direction: AutoTokenizer.from_pretrained(path, local_files_only=True, trust_remote_code=False)
-                for direction, path in locations.items()
-            }
-        except (FileNotFoundError, ValueError, OSError):
-            print('Package model not found, using Helsinki OPUS-MT models.')
-            self.use_helsinki = True
-            self.manifest = {'model_version': 'helsinki-opus-mt', 'architecture': 'marian-pair'}
-            self.manifest_checksum = 'helsinki-pretrained'
-            self.paired = True
-            self.locations = {'en_to_fil': 'Helsinki-NLP/opus-mt-en-tl', 'fil_to_en': 'Helsinki-NLP/opus-mt-tl-en'}
-            for path in self.locations.values():
-                AutoConfig.from_pretrained(path, trust_remote_code=False)
-            self.tokenizers = {
-                direction: AutoTokenizer.from_pretrained(path, trust_remote_code=False)
-                for direction, path in self.locations.items()
-            }
+        self.paired = self.manifest.get('architecture') == 'marian-pair'
+        self.locations = {}
+        for direction in (('en_to_fil', 'fil_to_en') if self.paired else ('shared',)):
+            path = (package_path / (direction if self.paired else 'model')).resolve()
+            if not path.is_relative_to(package_path.resolve()):
+                raise ValueError('Invalid model directory.')
+            AutoConfig.from_pretrained(path, local_files_only=True, trust_remote_code=False)
+            self.locations[direction] = path
+        self.tokenizers = {
+            direction: AutoTokenizer.from_pretrained(path, local_files_only=True, trust_remote_code=False)
+            for direction, path in self.locations.items()
+        }
 
     def release_model(self) -> None:
         with self.model_lock:
@@ -92,18 +88,24 @@ class ModelRuntime:
         import torch
         from transformers import AutoModelForSeq2SeqLM
 
+        import unicodedata
+        phrase = self.phrases.get((request.source_language, unicodedata.normalize('NFC', request.text.strip())))
+        if phrase is not None:
+            return phrase
         direction = 'en_to_fil' if request.source_language == 'en' else 'fil_to_en'
         model_direction = direction if self.paired else 'shared'
         if self.model_direction != model_direction:
             self._release_model()
             self.model = AutoModelForSeq2SeqLM.from_pretrained(
-                self.locations[model_direction], local_files_only=not self.use_helsinki, trust_remote_code=False,
+                self.locations[model_direction], local_files_only=True, trust_remote_code=False,
             ).to(self.device).eval()
             self.model_direction = model_direction
         tokenizer = self.tokenizers[model_direction]
         model = self.model
 
         text = request.text.strip()
+        if not any(character.isalpha() for character in text):
+            raise ValueError('Enter a word or sentence to translate.')
         if direction == 'fil_to_en':
             text = normalize_tagalog(text)
         
@@ -116,4 +118,7 @@ class ModelRuntime:
         encoded = encoded.to(self.device)
         with torch.inference_mode():
             output = model.generate(**encoded, max_new_tokens=256, num_beams=4)
-        return tokenizer.decode(output[0], skip_special_tokens=True).strip()
+        translation = tokenizer.decode(output[0], skip_special_tokens=True).strip()
+        if not translation:
+            raise ValueError('The model returned no translation. Try a shorter sentence.')
+        return translation

@@ -1,7 +1,11 @@
+import {splitReadingText} from './reading-parts';
 import {ModelEvidence} from './backup-transfer';
 import { uiText, useUiLanguage } from "./i18n";
 import { stopSpeech, useSpeechState } from "./speech";
 import { ListenButton } from "./listen-button";
+import {TranslationPractice} from "./translation-practice";
+import {ObjectTranslator} from "./object-translator";
+import { MissionReadingLine } from "./adventure/MissionReadingLine";
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "./context";
 import { dateText, download, errorText } from "./domain";
@@ -20,18 +24,53 @@ import {
   useAction,
 } from "./ui";
 
-export function Translator({ student = false }) {
-  useUiLanguage();
+const TRANSLATION_LIMIT = 300;
+
+export function Translator({ student = false, initialText = "", initialPractice = false }) {
+  const interfaceLanguage = useUiLanguage();
   const { repository, child, data, user } = useApp(),
     action = useAction();
-  const [text, setText] = useState(""),
+  const [text, setText] = useState(initialText),
     [source, setSource] = useState("en"),
     [result, setResult] = useState(""),
     [save, setSave] = useState(false),
     [history, setHistory] = useState(null);
+  const practiceButton = useRef(null);
+  const [practicing, setPracticing] = useState(initialPractice);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [objectWord, setObjectWord] = useState(null);
+  const busy = action.busy || photoBusy;
+  const target = source === "en" ? "fil" : "en";
+  const label = (english, filipino) => interfaceLanguage === "fil" ? filipino : english;
+  const speech = useSpeechState();
   const sampleGrade = user?.grade_levels?.[0] || 1;
+  const canUsePhotoVocabulary = student || user?.role === "educator";
+
+  function useObjectWord(word, language) {
+    stopSpeech();
+    action.setError("");
+    const from = language === "en" ? "fil" : "en";
+    setObjectWord(word);
+    setSource(from);
+    setText(word[from]);
+    setResult(word[language]);
+  }
+
+  function clearPhotoWord() {
+    if (!objectWord) return;
+    setObjectWord(null);
+    setText("");
+    setResult("");
+  }
+
   async function translate(e) {
     e.preventDefault();
+    if (busy || !text.trim()) return;
+    if (objectWord) {
+      useObjectWord(objectWord, target);
+      return;
+    }
+    stopSpeech();
     await action.run(async () => {
       setResult("");
       const value = await repository.api(
@@ -50,14 +89,25 @@ export function Translator({ student = false }) {
       setResult(value.translation);
     });
   }
+  if (student && practicing) {
+    return <TranslationPractice repository={repository} token={child?.token} language={interfaceLanguage} onBack={() => {
+      stopSpeech();
+      setPracticing(false);
+      requestAnimationFrame(() => practiceButton.current?.focus());
+    }}/>;
+  }
   return (
     <>
       <div className="page-intro">
         <div>
-          <span className="eyebrow">{uiText("BUILD A BRIDGE BETWEEN LANGUAGES")}</span>
+          {!student && <span className="eyebrow">{uiText("BUILD A BRIDGE BETWEEN LANGUAGES")}</span>}
           <h2>{uiText("English ↔ Filipino")}</h2>
-          <p>{uiText("Short sentences. New connections. Always review a machine translation before teaching it.")}</p>
+          <p>{student ? label("Type a sentence or take a photo to translate an object’s name.", "Mag-type ng pangungusap o kumuha ng larawan para isalin ang pangalan ng isang bagay.") : uiText("Short sentences. New connections. Always review a machine translation before teaching it.")}</p>
         </div>
+        {student && <Button type="button" variant="secondary" icon="book" ref={practiceButton} disabled={busy}
+          onClick={() => { stopSpeech(); setPracticing(true); }}>
+          {label("Practice translating", "Magsanay magsalin")}
+        </Button>}
         {!student && (
           <Button
             variant="secondary"
@@ -69,17 +119,24 @@ export function Translator({ student = false }) {
           >{uiText("My history")}</Button>
         )}
       </div>
-      <form className="translator panel" onSubmit={translate}>
+      <form className="translator panel" data-collection-draft="ignore" onSubmit={translate}>
+        {canUsePhotoVocabulary && <ObjectTranslator language={interfaceLanguage} target={target} selected={objectWord?.en}
+          grade={student ? child?.child?.grade_level ?? 1 : sampleGrade}
+          disabled={action.busy} onUse={useObjectWord} onReset={clearPhotoWord} onBusyChange={setPhotoBusy}/>}
         <div className="translator-languages">
           <strong>{source === "en" ? uiText("English") : uiText("Filipino")}</strong>
           <button
             type="button"
             className="icon-button"
             aria-label={uiText("Swap languages")}
-            disabled={action.busy}
+            disabled={busy}
             onClick={() => {
-              setSource(source === "en" ? "fil" : "en");
-              setResult("");
+              if (objectWord) useObjectWord(objectWord, source);
+              else {
+                stopSpeech();
+                setSource(target);
+                setResult("");
+              }
             }}
           >
             <Icon name="translate" />
@@ -89,23 +146,26 @@ export function Translator({ student = false }) {
         <div className="translator-columns">
           <textarea
             required
-            maxLength={300}
+            maxLength={TRANSLATION_LIMIT}
+            lang={source === "fil" ? "tl" : "en"}
             rows={7}
             aria-label={uiText("Text to translate")}
-            placeholder={uiText("Type a short sentence…")}
+            placeholder={student ? (source === "en" ? "Halimbawa: The cat has a red cap." : "Halimbawa: May pulang sumbrero ang pusa.") : uiText("Type a short sentence…")}
             value={text}
-            disabled={action.busy}
+            disabled={busy}
             onChange={(e) => {
+              if (result) stopSpeech();
               setText(e.target.value);
               setResult("");
+              setObjectWord(null);
             }}
           />
-          <div className="translation-output" aria-live="polite">
+          <div className="translation-output" lang={target} aria-live="polite">
             {result || <span>{uiText("Your translation will appear here.")}</span>}
           </div>
         </div>
         <div className="translator-bottom">
-          <small>{text.length}/300</small>
+          <small>{text.length}/{TRANSLATION_LIMIT}</small>
           {!student && !text && (
             <Button type="button" variant="secondary" disabled={action.busy} onClick={() => {
               setText(classroomSentences[sampleGrade][source]);
@@ -120,14 +180,19 @@ export function Translator({ student = false }) {
                 onChange={(e) => setSave(e.target.checked)}
               />{uiText("Save my private history")}</label>
           )}
-          <Button type="submit" disabled={action.busy || !text.trim()}>
-            {action.busy ? uiText("Translating…") : uiText("Translate")}
+          <Button type="submit" disabled={busy || !text.trim()}>
+            {action.busy ? uiText("Translating…") : student && interfaceLanguage === "fil" ? "Isalin" : uiText("Translate")}
             <Icon name="arrow" />
           </Button>
         </div>
         {result && (
           <div className="actions">
-            <ListenButton text={result} language={source === "en" ? "fil" : "en"}>{uiText("Listen")}</ListenButton>
+            {student && <ListenButton text={text.trim()} language={source} reading disabled={busy}>
+              {label("Listen to the original", "Pakinggan ang orihinal")}
+            </ListenButton>}
+            <ListenButton text={result} language={source === "en" ? "fil" : "en"} reading={student} disabled={busy}>
+              {student ? label("Listen to the translation", "Pakinggan ang salin") : uiText("Listen")}
+            </ListenButton>
             <Button
               variant="ghost"
               type="button"
@@ -139,12 +204,15 @@ export function Translator({ student = false }) {
               variant="ghost"
               type="button"
               onClick={() => {
+                stopSpeech();
                 setText("");
                 setResult("");
+                setObjectWord(null);
               }}
             >{uiText("Clear")}</Button>
           </div>
         )}
+        {canUsePhotoVocabulary && result && speech.error && <Notice error>{uiText(speech.error)}</Notice>}
         {action.error && <Notice error>{action.error}</Notice>}
       </form>
       {history && (
@@ -173,17 +241,8 @@ export function Translator({ student = false }) {
 }
 const MAX_RECORDING_SECONDS = 45;
 
-export function encodeWav(chunks, sampleRate = 16000) {
-  const count = chunks.reduce((n, c) => n + c.length, 0),
-    samples = new Float32Array(count);
-  let position = 0;
-  for (const chunk of chunks) {
-    samples.set(chunk, position);
-    position += chunk.length;
-  }
-  const length = Math.min(16000 * MAX_RECORDING_SECONDS, Math.floor((count * 16000) / sampleRate)),
-    buffer = new ArrayBuffer(44 + length * 2),
-    view = new DataView(buffer);
+function makeWavHeader(length) {
+  const view = new DataView(new ArrayBuffer(44));
   const string = (offset, s) => {
     for (let i = 0; i < s.length; i++)
       view.setUint8(offset + i, s.charCodeAt(i));
@@ -201,6 +260,21 @@ export function encodeWav(chunks, sampleRate = 16000) {
   view.setUint16(34, 16, true);
   string(36, "data");
   view.setUint32(40, length * 2, true);
+  return new Uint8Array(view.buffer);
+}
+
+export function encodeWav(chunks, sampleRate = 16000, limit = MAX_RECORDING_SECONDS) {
+  const count = chunks.reduce((n, c) => n + c.length, 0),
+    samples = new Float32Array(count);
+  let position = 0;
+  for (const chunk of chunks) {
+    samples.set(chunk, position);
+    position += chunk.length;
+  }
+  const length = Math.min(16000 * limit, Math.floor((count * 16000) / sampleRate)),
+    buffer = new ArrayBuffer(44 + length * 2),
+    view = new DataView(buffer);
+  new Uint8Array(buffer).set(makeWavHeader(length));
   for (let i = 0; i < length; i++) {
     const begin = Math.floor((i * sampleRate) / 16000),
       end = Math.min(
@@ -215,36 +289,40 @@ export function encodeWav(chunks, sampleRate = 16000) {
   return new Blob([buffer], { type: "audio/wav" });
 }
 
-const MAX_READING_TEXT = 3000;
-const READING_PART_CHARACTERS = 240;
-const READING_PART_WORDS = 18;
-
-function splitReadingText(text, compact = false) {
-  const parts = [];
-  let words = [];
-  let length = 0;
-  for (const word of text.match(/\S+/gu) || []) {
-    if (words.length && (words.length >= (compact ? 8 : READING_PART_WORDS) ||
-        length + 1 + word.length > (compact ? 72 : READING_PART_CHARACTERS))) {
-      parts.push(words.join(" "));
-      words = [];
-      length = 0;
-    }
-    length += (words.length ? 1 : 0) + word.length;
-    words.push(word);
-  }
-  if (words.length) parts.push(words.join(" "));
-  return parts;
+function joinSentenceClips(clips) {
+  let frames = 0;
+  const ends = clips.map(clip => {
+    frames += (clip.size - 44) / 2;
+    return frames;
+  });
+  return {
+    audio: new Blob([makeWavHeader(frames), ...clips.map(clip => clip.slice(44))], {type: "audio/wav"}),
+    breaks: ends.slice(0, -1).join(","),
+  };
 }
 
-export function ReadingPractice({ student = false, passage = "", language = "en", embedded = false, materialId, materialVersion, pageIndex, adventureStepId, onChecked }) {
+function WordEchoClue({ word, language, lessonWords }) {
+  const clue = lessonWords.find(pair => pair[language]?.toLowerCase() === word.toLowerCase());
+  const otherLanguage = language === "en" ? "fil" : "en";
+  return <div className="mission-echo-clue">
+    <div>{uiText("Listen first. Then say the word.")}</div>
+    {clue && <small>{uiText(language === "en" ? "Tagalog clue" : "English clue")} <strong lang={otherLanguage}>{clue[otherLanguage]}</strong></small>}
+  </div>;
+}
+
+const MAX_READING_TEXT = 3000;
+export function ReadingPractice({ student = false, passage = "", language = "en", embedded = false, materialId, materialVersion, pageIndex, adventureStepId, onChecked, lessonWords = [], pronunciationPractice = false }) {
   useUiLanguage();
   const { repository, child, user } = useApp(),
     action = useAction();
   const [recording, setRecording] = useState(false),
     [seconds, setSeconds] = useState(0),
     [audio, setAudio] = useState(null),
+    [guidedClips, setGuidedClips] = useState(null),
     [url, setUrl] = useState(""),
+    [checkedAudio, setCheckedAudio] = useState(null),
+    [playbackTime, setPlaybackTime] = useState(null),
+    [practiceWord, setPracticeWord] = useState(null),
     [results, setResults] = useState({}),
     [partIndex, setPartIndex] = useState(0),
     [lang, setLang] = useState(language),
@@ -257,19 +335,33 @@ export function ReadingPractice({ student = false, passage = "", language = "en"
   const invalidWord = parts.some((item) => item.length > 300);
   const hasReadableText = /[\p{L}\p{N}]/u.test(part) && !invalidWord;
   const recordingRef = useRef(null), collectionAudioId = useRef(null);
+  const joinedAudioId = useRef(null);
+  const playbackRef = useRef(null);
+  const isMissionReading = Boolean(embedded && student && adventureStepId);
+  const inlineFeedback = isMissionReading || pronunciationPractice;
+  const sentences = part.trim().split(/(?<=[.!?])\s+(?=\S)/u);
+  const guided = guidedClips !== null;
+  const retryBySentence = isMissionReading && !guided && sentences.length > 1 &&
+    result?.recognition_status === "unclear" && result.speech_detected && !action.error;
+  const sentenceIndex = guidedClips?.length ?? 0;
+  const finalSentence = !guided || sentenceIndex === sentences.length - 1;
+  const activeSentence = guided && !result ? sentences[sentenceIndex] : part;
+  const recordingLimit = guided ? Math.floor(MAX_RECORDING_SECONDS / sentences.length) : MAX_RECORDING_SECONDS;
   const speech = useSpeechState();
   useEffect(() => { stopSpeech(); }, [part, lang]);
   const alive = useRef(true);
   
   useEffect(() => {
-    if (!audio) {
+    const recordingToPlay = checkedAudio || audio;
+    setPlaybackTime(null);
+    if (!recordingToPlay) {
       setUrl("");
       return;
     }
-    const object = URL.createObjectURL(audio);
+    const object = URL.createObjectURL(recordingToPlay);
     setUrl(object);
     return () => URL.revokeObjectURL(object);
-  }, [audio]);
+  }, [audio, checkedAudio]);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -287,16 +379,36 @@ export function ReadingPractice({ student = false, passage = "", language = "en"
   }, []);
   
   function clearPassage() {
+    setCheckedAudio(null);
     action.setError("");
     setPartIndex(0);
     setAudio(null);
     setResults({});
+    setGuidedClips(null);
   }
 
   function changePart(index) {
+    setCheckedAudio(null);
     action.setError("");
     stopSpeech();
     setPartIndex(index);
+    setAudio(null);
+    setSeconds(0);
+    setGuidedClips(null);
+  }
+
+  function chooseRecordingMode(useSentences) {
+    setCheckedAudio(null);
+    action.setError("");
+    stopSpeech();
+    setAudio(null);
+    setResults(current => ({ ...current, [partIndex]: null }));
+    setGuidedClips(useSentences ? [] : null);
+  }
+
+  function nextSentence() {
+    setGuidedClips(current => [...current, audio]);
+    stopSpeech();
     setAudio(null);
     setSeconds(0);
   }
@@ -304,7 +416,7 @@ export function ReadingPractice({ student = false, passage = "", language = "en"
   async function persistRecording(r,complete=false,interrupted=false){
     if(!repository.collection || !r.chunks.length)return;
     const frames=r.chunks.reduce((sum,chunk)=>sum+chunk.length,0);
-    const blob=encodeWav(r.chunks,r.sampleRate);
+    const blob=encodeWav(r.chunks,r.sampleRate,r.limit);
     try {await repository.captureRecording(blob,{...r.collectionMeta,revision:frames*2+(complete?1:0),complete,interrupted},r.collectionToken);}
     catch(error){if(alive.current)action.setError(error.message);}
   }
@@ -318,13 +430,14 @@ export function ReadingPractice({ student = false, passage = "", language = "en"
     r.stream.getTracks().forEach((t) => t.stop());
     r.context.close();
     const hasAudio = r.chunks.some((chunk) => chunk.some((sample) => Math.abs(sample) >= 16 / 32768));
-    if (hasAudio) setAudio(encodeWav(r.chunks, r.sampleRate));
+    if (hasAudio) setAudio(encodeWav(r.chunks, r.sampleRate, r.limit));
     else action.setError(uiText("No speech was recorded. Read aloud and try recording again."));
     recordingRef.current = null;
     setRecording(false);
   }
   async function start() {
     await action.run(async () => {
+      if (playbackRef.current && !playbackRef.current.paused) playbackRef.current.pause();
       stopSpeech();
       if (!navigator.mediaDevices?.getUserMedia)
         throw new Error(
@@ -375,28 +488,35 @@ export function ReadingPractice({ student = false, passage = "", language = "en"
         node.port.onmessage = (e) => {
           chunks.push(e.data);
           captured += e.data.length;
-          if (captured >= context.sampleRate * MAX_RECORDING_SECONDS) stop();
+          if (captured >= context.sampleRate * recordingLimit) stop();
         };
+        const recordedSentence = result ? 0 : sentenceIndex;
+        const recordingText = guided ? sentences[recordedSentence] : part;
         const r = {
           stream,
           context,
           node,
           chunks,
           sampleRate: context.sampleRate,
+          limit: recordingLimit,
           elapsed: 0,
-          collectionMeta:{id:crypto.randomUUID(),child_id:student?child?.child?.id:null,material_id:materialId||null,material_version:materialVersion||null,page:pageIndex??null,part_index:partIndex,adventure_step_id:adventureStepId||null,expected_text:part,language:lang,preview:!student},
+          collectionMeta:{id:crypto.randomUUID(),child_id:student?child?.child?.id:null,material_id:materialId||null,material_version:materialVersion||null,page:pageIndex??null,part_index:partIndex,adventure_step_id:adventureStepId||null,expected_text:recordingText,language:lang,preview:!student},
           collectionToken:student?child?.token:null,
         };
+        if (guided) r.collectionMeta.sentence_index = recordedSentence;
         if(repository.collection)r.checkpoint=setInterval(()=>{void persistRecording(r,false);},2000);
         recordingRef.current = r;collectionAudioId.current=r.collectionMeta.id;
+        joinedAudioId.current = null;
+        if (guided && result) setGuidedClips([]);
         setSeconds(0);
+        setCheckedAudio(null);
         setAudio(null);
         setResults((current) => ({ ...current, [partIndex]: null }));
         setRecording(true);
         r.timer = setInterval(() => {
           r.elapsed++;
           setSeconds(r.elapsed);
-          if (r.elapsed >= MAX_RECORDING_SECONDS) stop();
+          if (r.elapsed >= recordingLimit) stop();
         }, 1000);
         await context.resume();
       } catch (e) {
@@ -409,11 +529,29 @@ export function ReadingPractice({ student = false, passage = "", language = "en"
   async function assess(e) {
     e.preventDefault();
     await action.run(async () => {
+      if (playbackRef.current && !playbackRef.current.paused) playbackRef.current.pause();
       if (!audio || !hasReadableText) throw new Error(uiText("Record this part first."));
+      if (!finalSentence) return;
       const form = new FormData();
-      form.append("audio", audio, "reading.wav");
+      const combined = guided ? joinSentenceClips([...guidedClips, audio]) : null;
+      form.append("audio", combined?.audio ?? audio, "reading.wav");
       form.append("expected_text", part);
-      if(repository.collection && collectionAudioId.current)form.append("collection_recording_id",collectionAudioId.current);
+      if (combined) form.append("clip_breaks", combined.breaks);
+      if (pronunciationPractice) form.append("word_practice", "true");
+      if (repository.collection) {
+        if (combined) {
+          joinedAudioId.current ??= crypto.randomUUID();
+          const id = joinedAudioId.current;
+          await repository.captureRecording(combined.audio, {
+            id, child_id: child?.child?.id, material_id: materialId, material_version: materialVersion,
+            page: pageIndex, part_index: partIndex, adventure_step_id: adventureStepId, expected_text: part,
+            language: lang, revision: combined.audio.size - 43, complete: true,
+          }, child.token);
+          form.append("collection_recording_id", id);
+        } else if (collectionAudioId.current) {
+          form.append("collection_recording_id", collectionAudioId.current);
+        }
+      }
       form.append("language", lang);
       if (student && adventureStepId) {
         form.append('adventure_step_id', adventureStepId);
@@ -428,10 +566,17 @@ export function ReadingPractice({ student = false, passage = "", language = "en"
         { student },
       );
       onChecked?.(response);
+      if (combined) setCheckedAudio(combined.audio);
+      if (inlineFeedback && ["unclear", "no_speech"].includes(response.recognition_status)) {
+        setResults((current) => ({ ...current, [partIndex]: response }));
+        return;
+      }
       if (response.recognition_status === "unclear") {
         throw new Error(uiText("The recording was hard to understand. Listen to it or move closer to the microphone and try again."));
       }
-      if (response.speech_detected === false || !(response.transcript || response.recognized_text)?.trim()) {
+      const checkedSounds = inlineFeedback && response.recognition_status === "recognized" &&
+        response.pronunciation_assessment_available === true;
+      if (response.speech_detected === false || (!checkedSounds && !(response.transcript || response.recognized_text)?.trim())) {
         setAudio(null);
         throw new Error(uiText("No clear speech was detected. Move closer to the microphone and try again."));
       }
@@ -459,6 +604,15 @@ export function ReadingPractice({ student = false, passage = "", language = "en"
               ["fil", "Filipino"],
             ]}
           />}
+          {inlineFeedback ? <MissionReadingLine part={activeSentence} language={lang} result={result} error={action.error}
+            playbackTime={playbackTime} pronunciationPractice={pronunciationPractice} retryBySentence={retryBySentence}
+            onPractice={isMissionReading && !action.busy ? word => {
+              if (playbackRef.current && !playbackRef.current.paused) playbackRef.current.pause();
+              stopSpeech();
+              setPracticeWord(word);
+            } : undefined}
+            label={pronunciationPractice ? uiText("Say this word") :
+              guided && !result ? uiText("Sentence {0} of {1}", [sentenceIndex + 1, sentences.length]) : undefined}/> :
           <Field label={uiText(embedded ? "Story words to read" : "Type the words you will read aloud")} hint={embedded ? undefined : text.length + "/" + MAX_READING_TEXT}>
             <textarea
               required
@@ -472,9 +626,9 @@ export function ReadingPractice({ student = false, passage = "", language = "en"
               disabled={!embedded && (recording || action.busy)}
               onChange={(e) => { setText(e.target.value); clearPassage(); }}
               placeholder={uiText("Example: Good morning everyone")}
-              style={{fontSize: '16px', fontWeight: 'bold'}}
+              style={embedded ? undefined : {fontSize: '16px', fontWeight: 'bold'}}
             />
-          </Field>
+          </Field>}
           {invalidWord && <Notice error>{uiText("Add spaces between long groups of letters.")}</Notice>}
           {!embedded && !student && !text && (
             <Button type="button" variant="secondary" disabled={action.busy}
@@ -498,10 +652,10 @@ export function ReadingPractice({ student = false, passage = "", language = "en"
           {hasReadableText && (
             <>
               <div className="actions">
-                <ListenButton text={part} language={lang} reading className="button secondary"
-                  disabled={recording || action.busy}>{uiText("Listen before recording")}</ListenButton>
-                <ListenButton text={part} language={lang} reading slow className="button ghost"
-                  disabled={recording || action.busy}>{uiText("Listen slowly")}</ListenButton>
+                <ListenButton text={activeSentence} language={lang} reading className="button secondary story-listen-model"
+                  disabled={recording || action.busy}>{embedded?"Pakinggan":uiText("Listen before recording")}</ListenButton>
+                <ListenButton text={activeSentence} language={lang} reading slow className="button ghost"
+                  disabled={recording || action.busy}>{embedded?"Dahan-dahan":uiText("Listen slowly")}</ListenButton>
               </div>
               {!embedded && <small>{uiText("Check the spelling and choose the language of the words before listening.")}</small>}
             </>
@@ -512,13 +666,13 @@ export function ReadingPractice({ student = false, passage = "", language = "en"
               <Button type="button" variant="ghost" onClick={stopSpeech}>{uiText("Stop reading")}</Button>
             </div>
           )}
-          <div className="recording-controls">
+          <div className="recording-controls" data-recording={recording}>
             {!embedded && <div className={`microphone ${recording ? "recording" : ""}`}>
               <Icon name="mic" size={38} />
             </div>}
             <strong>
               {recording
-                ? uiText("🔴 Recording · {0}s / {1}s", [seconds, MAX_RECORDING_SECONDS])
+                ? uiText("🔴 Recording · {0}s / {1}s", [seconds, recordingLimit])
                 : hasReadableText
                   ? uiText(embedded ? "Read aloud at your own pace." : "Read the words at your own pace. Pauses are okay.")
                   : uiText("Enter a word or sentence first")}
@@ -531,12 +685,22 @@ export function ReadingPractice({ student = false, passage = "", language = "en"
             >
               {recording ? uiText("Stop recording") : uiText("🎤 Start recording")}
             </Button>
-            {embedded && <Button type="submit" disabled={!audio || !hasReadableText || recording || action.busy}>
+            {embedded && !finalSentence && <Button type="button" disabled={!audio || recording || action.busy}
+              onClick={nextSentence}>{uiText("Next sentence")}</Button>}
+            {embedded && finalSentence && <Button type="submit" disabled={!audio || !hasReadableText || recording || action.busy}>
               {action.busy ? uiText("🎧 Listening carefully…") : uiText("Check my reading")}
             </Button>}
           </div>
+          {isMissionReading && sentences.length > 1 && result?.adventure_evidence?.part_passed !== true &&
+            <Button type="button" variant={retryBySentence ? "secondary" : "ghost"} disabled={recording || action.busy}
+              onClick={() => chooseRecordingMode(!guided)}>
+              {uiText(guided ? "Read the whole line" : "Read one sentence at a time")}
+            </Button>}
           {url && (
-            <audio controls src={url} aria-label={uiText("Your reading recording")} />
+            <audio ref={playbackRef} controls src={url} aria-label={uiText("Your reading recording")}
+              onPlay={event => { stopSpeech(); setPlaybackTime(event.currentTarget.currentTime); }}
+              onTimeUpdate={event => { if (!event.currentTarget.paused) setPlaybackTime(event.currentTarget.currentTime); }}
+              onPause={() => setPlaybackTime(null)} onEnded={() => setPlaybackTime(null)} />
           )}
           {!embedded && !student && (
             <label className="checkbox">
@@ -547,16 +711,26 @@ export function ReadingPractice({ student = false, passage = "", language = "en"
               />{uiText("Save word counts for this recording")}</label>
           )}
           {embedded ? <details className="story-reading-help"><summary>{uiText("About reading checks")}</summary>
-            <p>{uiText("This checks recognized words, not a pronunciation grade.")}</p>
+            <p>{uiText(inlineFeedback
+              ? "Reading checks match words. Some Short a activities also listen for the vowel sound."
+              : "This checks recognized words, not a pronunciation grade.")}</p>
             <small>{repository.collection ? "Collection mode: recordings and input are retained on this laptop. Audio checkpoints are saved every two seconds and when recording stops. AI recognition is separate from saving and does not diagnose pronunciation." : uiText("Recordings and transcripts are used for this request and are not kept by LinguaKids. Recognition can miss accents and background speech; it does not diagnose pronunciation.")}</small>
           </details> : <small>{repository.collection ? "Collection mode: recordings and input are retained on this laptop. Audio checkpoints are saved every two seconds and when recording stops. AI recognition is separate from saving and does not diagnose pronunciation." : uiText("Recordings and transcripts are used for this request and are not kept by LinguaKids. Recognition can miss accents and background speech; it does not diagnose pronunciation.")}</small>}
-          {action.error && <Notice error>{action.error}</Notice>}
+          {action.error && !inlineFeedback && <Notice error>{action.error}</Notice>}
           {!embedded && <Button type="submit" disabled={!audio || !hasReadableText || recording || action.busy}>
             {action.busy ? uiText("🎧 Listening carefully…") : uiText("Check my reading")}
           </Button>}
           {speech.error && <Notice error>{uiText(speech.error)}</Notice>}
         </form>
-        {result && (
+        {practiceWord && <Modal title={uiText("Practice {0}", [practiceWord])} onClose={() => setPracticeWord(null)}>
+          <WordEchoClue word={practiceWord} language={lang} lessonWords={lessonWords}/>
+          <ReadingPractice key={practiceWord} embedded student pronunciationPractice
+            passage={practiceWord} language={lang} />
+          <div className="actions modal-actions">
+            <Button type="button" variant="secondary" onClick={() => setPracticeWord(null)}>{uiText("Back to the sentence")}</Button>
+          </div>
+        </Modal>}
+        {result && !inlineFeedback && (
           <div className="reading-result">
             <h3>{uiText("Here's what we heard")}</h3>
             <p>

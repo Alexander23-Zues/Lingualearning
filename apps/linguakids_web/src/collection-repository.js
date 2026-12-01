@@ -16,7 +16,9 @@ async function acknowledged(item){const d=await db();return new Promise((resolve
   function update(next){status={...status,...next};watchers.forEach(fn=>fn(status));notify();}
   async function request(path,body,options={}){
     const response=await fetch(path,{credentials:'same-origin',method:body===undefined?'GET':'POST',headers:body instanceof FormData?options.headers:{...(body===undefined?{}:{'Content-Type':'application/json'}),...options.headers},body:body instanceof FormData?body:body===undefined?undefined:JSON.stringify(body),signal:options.signal||AbortSignal.timeout(75000)});
-    const value=await response.json().catch(()=>({}));if(!response.ok)throw new Error(value.detail||'The local database did not confirm a save. Keep the page open and retry.');return value;
+    const value=await response.json().catch(()=>({}));
+    if(!response.ok)throw Object.assign(new Error(value.detail||'The local database did not confirm a save. Keep the page open and retry.'),{status:response.status});
+    return value;
   }
   async function flush(){
     if(running)return;running=true;clearTimeout(retry);
@@ -56,10 +58,33 @@ async function acknowledged(item){const d=await db();return new Promise((resolve
     register:unavailable,resetEmail:unavailable,resend:unavailable,updatePassword:unavailable,
     async rpc(name,parameters={}){const value=await request('/collection/rpc',{name,parameters});if(name.startsWith('save_')||name==='set_material_favorite')saved();return value;},
     snapshot:()=>request('/collection/rpc',{name:'workspace_snapshot'}),
-    async studentRpc(name,parameters,token){const value=await request('/collection/student-rpc',{name,parameters:{...parameters,p_token:token}});if(name==='student_complete_material')saved();return value;},
+    async studentRpc(name,parameters,token){const value=await request('/collection/student-rpc',{name,parameters:{...parameters,p_token:token}});if(name==='student_complete_material'||name==='student_complete_tutorial')saved();return value;},
     preferences:()=>request('/collection/preferences'),async savePreferences(_,values){await request('/collection/preferences',values);saved();},
-    async api(path,body,options={}){if(['/v1/ai/jobs','/v1/ai/history'].includes(path))return[];const token=body instanceof FormData?body.get('student_token'):null;const recording=body instanceof FormData?body.get('collection_recording_id'):null;return request(path,body,{...options,headers:{...(token?{'X-Student-Token':token}:{}),...(recording?{'X-Recording-Id':recording}:{})}});},
-    async speechAudio(text,language,token,signal){const response=await fetch('/v1/ai/speak',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',...(token?{'X-Student-Token':token}:{})},body:JSON.stringify({text,language}),signal});if(!response.ok)throw new Error('Local voice is unavailable. The recording can still be collected.');return response.blob();},
+    async api(path,body,options={}){
+      if(path==='/v1/ai/jobs')return[];
+      const form=body instanceof FormData;
+      const studentTranslation=path==='/v1/student-translation';
+      const token=form?body.get('student_token'):studentTranslation?body?.student_token:null;
+      const recording=form?body.get('collection_recording_id'):null;
+      const payload=studentTranslation?{text:body?.text,source_language:body?.source_language,target_language:body?.target_language}:body;
+      return request(path,payload,{...options,headers:{...options.headers,...(token?{'X-Student-Token':token}:{}),...(recording?{'X-Recording-Id':recording}:{})}});
+    },
+    async speechAudio(text,language,token,signal){
+      const timeout=AbortSignal.timeout(45000);
+      const requestSignal=signal&&AbortSignal.any?AbortSignal.any([signal,timeout]):signal||timeout;
+      const response=await fetch('/v1/ai/speak',{
+        method:'POST',credentials:'same-origin',
+        headers:{'Content-Type':'application/json',...(token?{'X-Student-Token':token}:{})},
+        body:JSON.stringify({text,language}),signal:requestSignal,
+      });
+      if(!response.ok){
+        const {detail}=await response.json().catch(()=>({}));
+        throw Object.assign(new Error(typeof detail==='string'?detail:'Local voice is unavailable. The recording can still be collected.'),{
+          status:response.status,retryAfter:response.headers.get('Retry-After'),
+        });
+      }
+      return response.blob();
+    },
     async health(){return(await request('/health')).storage==='sqlite';},async loadTable(name){if(name==='dictionary_entries')return[];throw new Error('This administrator page is online only.');},saveTable:unavailable,record:async id=>(await request('/collection/rpc',{name:'workspace_snapshot'})).records.find(r=>r.id===id),
     collectionStats:()=>request('/collection/stats'),async saveCollectionNote(data){const value=await request('/collection/notes',data);saved();return value;},
     async recordingAudio(_,id){const response=await fetch('/collection/audio/'+encodeURIComponent(id),{credentials:'same-origin'});if(!response.ok)throw new Error('The local recording could not be loaded.');return response.blob();},

@@ -76,7 +76,8 @@ def main():
     environment['CI'] = 'true'
     if args.hosted or not (APP / 'node_modules').is_dir():
         subprocess.run([npm, 'ci', '--include=dev', '--no-audit', '--no-fund'], cwd=APP, env=environment, check=True)
-    subprocess.run([npm, 'run', 'build'], cwd=APP, env=environment, check=True)
+    subprocess.run([npm, 'run', 'build:preview' if args.preview else 'build'],
+                   cwd=APP, env=environment, check=True)
     built = APP / 'dist'
     if not (built / 'index.html').is_file():
         raise ValueError('React did not produce its browser entry page.')

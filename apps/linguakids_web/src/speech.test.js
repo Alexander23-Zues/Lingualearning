@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { createElement } from 'react';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { configureSpeech, speak, stopSpeech, speechChunks, prepareSpeech, useSpeechState } from './speech';
+import { ListenButton } from './listen-button';
 
 vi.mock('./audio-cache', () => ({
   readStoredAudio: vi.fn(async () => null), readBundledAudio: vi.fn(async () => null), storeAudio: vi.fn(async () => {}),
@@ -136,4 +138,85 @@ it('shows an error instead of speaking in a device voice when the reading voice 
   await speak('Maniwala ka sa sarili mo.', 'fil', false, true);
   await vi.waitFor(() => expect(result.current.error).toMatch(/internet connection/));
   expect(nativeSpeak).not.toHaveBeenCalled();
+});
+
+function installPlayback() {
+  URL.createObjectURL = vi.fn(() => 'blob:requested-voice');
+  URL.revokeObjectURL = vi.fn();
+  const play = vi.fn(function () {
+    queueMicrotask(() => this.onended());
+    return Promise.resolve();
+  });
+  vi.stubGlobal('Audio', class { play = play; pause() {} });
+  return play;
+}
+
+it('a screen of listen controls creates no generation requests until a learner clicks', async () => {
+  const transport = vi.fn(async () => new Blob(['voice']));
+  configureSpeech(transport);
+  const play = installPlayback();
+  const controls = Array.from({ length: 12 }, (_, index) =>
+    createElement(ListenButton, { key: index, text: `word ${index}` }, `Listen ${index}`));
+  render(createElement('div', null, controls));
+  const first = screen.getByRole('button', { name: 'Listen 0' });
+
+  fireEvent.focus(first);
+  fireEvent.pointerEnter(first);
+  // The old visible-button preload timer started after 300 ms.
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
+  expect(transport).not.toHaveBeenCalled();
+
+  await act(async () => { fireEvent.click(first); });
+  await act(async () => { fireEvent.click(first); });
+  expect(transport).toHaveBeenCalledTimes(1);
+  expect(transport.mock.calls[0][0]).toBe('word 0');
+  expect(play).toHaveBeenCalledTimes(2);
+});
+
+it('discards superseded listen clicks before requesting a new voice', async () => {
+  let release;
+  const firstAudio = new Promise(resolve => { release = resolve; });
+  const transport = vi.fn(text => text === 'first' ? firstAudio : Promise.resolve(new Blob(['voice'])));
+  configureSpeech(transport);
+  const play = installPlayback();
+
+  const first = speak('first', 'en', false, true);
+  await vi.waitFor(() => expect(transport).toHaveBeenCalledTimes(1));
+  const discarded = speak('discarded', 'en', false, true);
+  const latest = speak('latest', 'en', false, true);
+  release(new Blob(['first']));
+  await Promise.all([first, discarded, latest]);
+
+  expect(transport.mock.calls.map(([text]) => text)).toEqual(['first', 'latest']);
+  expect(play).toHaveBeenCalledTimes(1);
+});
+
+it('pauses new server loads after a 429 and still plays cached audio', async () => {
+  const busy = Object.assign(new Error('Request rejected'), { status: 429, retryAfter: '5' });
+  const transport = vi.fn(async () => new Blob(['voice']))
+    .mockResolvedValueOnce(new Blob(['cached']))
+    .mockRejectedValueOnce(busy);
+  configureSpeech(transport);
+  const play = installPlayback();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(10000);
+  try {
+    const state = renderHook(() => useSpeechState());
+    await act(async () => { await speak('cached', 'en', false, true); });
+    await act(async () => { await speak('A long passage. '.repeat(20), 'en', false, true); });
+    expect(state.result.current.error).toMatch(/busy.*try Listen again/);
+    expect(transport).toHaveBeenCalledTimes(2);
+
+    await act(async () => { await speak('other word', 'en', false, true); });
+    await act(async () => { await speak('cached', 'en', false, true); });
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect(play).toHaveBeenCalledTimes(2);
+
+    clock.mockReturnValue(15001);
+    await act(async () => { await speak('other word', 'en', false, true); });
+    expect(transport).toHaveBeenCalledTimes(3);
+    expect(play).toHaveBeenCalledTimes(3);
+    expect(state.result.current.status).toBe('idle');
+  } finally {
+    clock.mockRestore();
+  }
 });

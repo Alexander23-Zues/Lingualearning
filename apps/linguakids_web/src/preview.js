@@ -1,13 +1,19 @@
+import {DAILY_SENTENCES, dailyPracticeSummary, practiceDay} from './daily-translation';
+import {observePreviewWords,previewWordReport} from './adventure/preview-words';
+import {splitReadingText} from './reading-parts';
 // Demonstration data belongs only to the explicitly labeled offline preview.
 import {previewMissionTools} from './adventure/preview-missions';
-export function createPreviewRepository() {
+import {missionGamePairs} from './adventure/mission-game-pairs';
+import {quizQuestionSetRevision} from './domain';
+import curriculum from './preview-curriculum.json';
+export function createPreviewRepository(config = {}) {
   const key = "linguakids.react.preview.v1",
     listeners = new Set();
   let role = sessionStorage.getItem("linguakids.react.preview-role");
   const makeUser = (r) => ({
     id: `preview-${r}`,
     name: r === "administrator" ? "Alex Administrator" : "Teacher Alex",
-    email: "preview@example.test",
+    email: config.PREVIEW_EMAIL || "preview@example.test",
     role: r,
     status: "active",
     grade_levels: [1, 2, 3, 4, 5, 6],
@@ -133,6 +139,19 @@ export function createPreviewRepository() {
     active_model: null,
   };
   const persist = () => localStorage.setItem(key, JSON.stringify(data));
+  // Keep cached starter paths and attempts while refreshing their built-in quiz content.
+  const revisedQuizzes = new Map(curriculum.materials.filter(item => item.body.quiz_application_revision)
+    .map(item => [item.id, item]));
+  for (const saved of data.materials) {
+    const revised = revisedQuizzes.get(saved.id);
+    if (revised && !saved.owner_id && saved.version === revised.version &&
+        (saved.body.quiz_application_revision ?? 0) < revised.body.quiz_application_revision) {
+      saved.body = {...saved.body, questions: revised.body.questions,
+        quiz_application_revision: revised.body.quiz_application_revision};
+    }
+  }
+  const known = new Set(data.materials.map(item => item.id));
+  data.materials.push(...curriculum.materials.filter(item => !known.has(item.id)));
   const missions=previewMissionTools(data,persist);
   const auth = () => ({
     session: role ? { user: { id: `preview-${role}` } } : null,
@@ -146,8 +165,19 @@ export function createPreviewRepository() {
     muted: false,
   };
   async function rpc(name, p) {
+    if (name === 'approve_adventure_reading') {
+      const child = data.children.find(c => c.id === p.p_child_id);
+      const step = child && missions.state(child).stages.flatMap(stage => stage.steps).find(item => item.id === p.p_step_id);
+      if (!['educator','administrator'].includes(role) || step?.status !== 'needs_review' || !p.p_reason?.trim())
+        throw new Error('Select a pending reading and enter your observation.');
+      data.preview_missions.reviews[child.id+':'+step.id] = {reason:p.p_reason.trim(),date:new Date().toISOString()};
+      persist();
+      return;
+    }
     if(name==='educator_adventure')return missions.path(p.p_grade);
     if(name==='educator_adventure_progress')return data.children.filter(c=>c.active&&c.grade_level===p.p_grade).map(c=>({child_id:c.id,nickname:c.nickname,adventure:missions.state(c),rewards:missions.rewards(c),quiz_attempts:data.attempts.filter(a=>a.child_id===c.id&&a.activity_kind==='quiz'&&a.adventure_step_id).map(a=>({...a,step_id:a.adventure_step_id}))}));
+    if(name==='educator_reading_words')return previewWordReport(data, p, makeUser(role).id);
+    if(name==='educator_reading_review')return {parts:[]};
     if(name==='save_adventure')return missions.save(p);
     if(name==='educator_placement')return {placement:data.preview_missions.placements[p.p_child_id]||null,has_started:missions.started(p.p_child_id),adventure:missions.state(data.children.find(c=>c.id===p.p_child_id))};
     if (name === "workspace_snapshot") return structuredClone(data);
@@ -221,19 +251,72 @@ export function createPreviewRepository() {
     }
     throw new Error("This operation requires the connected app.");
   }
-  async function studentRpc(name, p, token) {
+  async function studentRpc(name, p, token, gamePairs) {
     const id = token.replace("preview:", ""),
       child = data.children.find((c) => c.id === id);
     if (!child) throw new Error("Reopen the preview profile.");
+    if (name === 'student_translation_daily') {
+      const day = practiceDay();
+      const daily = data.translationPractice ||= {};
+      const days = daily[id] ||= {};
+      const completed = days[day]?.completed ?? 0;
+      const starts = data.translationPracticeStarts ||= {};
+      const isNewStart = !starts[id];
+      if (isNewStart) {
+        const previousDay = Object.keys(days).sort()[0];
+        starts[id] = {first_day: previousDay ?? day, sequence_start_day: previousDay ? null : day};
+      }
+      const version = p.p_exercise_version ?? 1;
+      const advancing = p.p_day === day && completed < DAILY_SENTENCES && p.p_position === completed + 1 &&
+        [1, 2].includes(version) && (!completed || version === (days[day].exercise_version ?? 1));
+      if (advancing) {
+        const existing = days[day];
+        days[day] = {
+          grade_level: existing?.grade_level ?? child.grade_level, completed: p.p_position,
+          exercise_version: version,
+          exercise_sequence_start_day: existing && Object.hasOwn(existing, 'exercise_sequence_start_day')
+            ? existing.exercise_sequence_start_day : starts[id].sequence_start_day,
+        };
+      }
+      if (isNewStart || advancing) persist();
+      return {...dailyPracticeSummary(days, day, child.grade_level, starts[id].sequence_start_day), ...starts[id]};
+    }
     if (name === "close_child_session") return;
-    if(name==='student_choose_adventure_start')return missions.choose(child,p);
-    if(name==='student_adventure_state')return {...await studentRpc('student_learning_state',{},token),adventure:missions.state(child),rewards:missions.rewards(child,true)};
+    if(name==='student_complete_tutorial')return missions.completeTutorial(child);
+    if(name==='student_choose_adventure_start')throw new Error('New learners start with the tutorial.');
+    if(name==='student_adventure_state')return {...await studentRpc('student_learning_state',{},token),adventure:missions.state(child),rewards:missions.rewards(child,true),distinct_game_rounds:true};
     if(name==='student_mission_rewards')return missions.rewards(child,true);
     if(name==='student_adventure_complete'){
-      const adventure=missions.state(child),step=adventure.stages.flatMap(s=>s.steps).find(s=>s.id===p.p_step_id);
+      const adventure = missions.state(child);
+      const stage = adventure.stages.find(stage => stage.steps.some(step => step.id === p.p_step_id));
+      const step = stage?.steps.find(step => step.id === p.p_step_id);
+      const previous = data.attempts.find(attempt => attempt.child_id === id && attempt.submission_id === p.p_submission_id);
+      if (previous) {
+        if (previous.adventure_step_id !== p.p_step_id) throw new Error('This submission belongs to a different activity.');
+        return {...previous, adventure_passed:previous.activity_kind !== 'quiz' || previous.correct_count * 100 >= previous.total_count * adventure.quiz_pass_percent, adventure};
+      }
+      if(adventure.tutorial_status==='required')throw new Error('Finish the tutorial before starting a classroom activity.');
       if(p.p_revision!==adventure.revision||!step||step.id!==adventure.current_step_id)throw new Error('Finish the current mission activity first.');
-      if(step.kind==='story'&&!step.teacher_approved)throw new Error('Demonstration reading does not produce AI evidence. Use the connected app for a real reading check.');
-      const result=await studentRpc('student_complete_material',{...p,p_material_id:step.material_id,p_version:step.material_version},token);result.adventure_step_id=step.id;persist();return {...result,adventure_passed:step.kind!=='quiz'||result.correct_count*100>=result.total_count*80,adventure:missions.state(child)};
+      if (step.kind === 'story') {
+        const body = data.materials.find(item => item.id === step.material_id && item.version === step.material_version)?.body;
+        const count = body?.pages?.length || 1;
+        const visited = p.p_answers?._visited_pages;
+        if (!Array.isArray(visited) || visited.length !== count ||
+            Array.from({length: count}, (_, index) => index).some(index => !visited.includes(index))) {
+          throw new Error('Visit every story page before finishing.');
+        }
+      }
+      const pairs = step.kind === 'game' ? missionGamePairs(
+        data.materials.find(item => item.id === step.material_id && item.version === step.material_version)?.body.pairs || [],
+        stage.steps, step,
+      ) : undefined;
+      const result = await studentRpc('student_complete_material', {
+        ...p, p_material_id: step.material_id, p_version: step.material_version,
+      }, token, pairs);
+      result.adventure_step_id = step.id;
+      persist();
+      return {...result, adventure_passed: step.kind !== 'quiz' ||
+        result.correct_count * 100 >= result.total_count * 80, adventure: missions.state(child)};
     }
     if (name === "student_learning_state")
       return {
@@ -251,18 +334,20 @@ export function createPreviewRepository() {
     if (name === "student_save_vocabulary") return;
     if (name === "student_complete_material") {
       const existing = data.attempts.find(
-        (a) => a.submission_id === p.p_submission_id,
+        (a) => a.child_id === id && a.submission_id === p.p_submission_id,
       );
       if (existing) return existing;
       const m = data.materials.find((m) => m.id === p.p_material_id);
       const questions = m.body.questions || [];
-      const total = m.kind === "quiz" ? questions.length : 1;
-      const correct =
-        m.kind === "quiz"
-          ? questions.filter(
-              (q) => p.p_answers[q.id] === (q.correct_option_id || "demo-a"),
-            ).length
-          : 1;
+      const total = m.kind === "quiz" ? questions.length : gamePairs?.length ?? 1;
+      if (gamePairs && (!total || !gamePairs.every(pair => p.p_answers?.[pair.en] === pair.fil))) {
+        throw new Error('Finish each word pair.');
+      }
+      const questionResponses = m.kind === 'quiz' ? questions.map(q=>({
+        question_id:q.id,
+        correct:p.p_answers[q.id]===(q.correct_option_id || 'demo-a'),
+      })) : null;
+      const correct = questionResponses ? questionResponses.filter(q=>q.correct).length : total;
       const attempt = {
         id: crypto.randomUUID(),
         submission_id: p.p_submission_id,
@@ -275,6 +360,8 @@ export function createPreviewRepository() {
         activity_kind: m.kind,
         correct_count: correct,
         total_count: total,
+        ...(questionResponses&&{question_responses:questionResponses,
+          quiz_application_revision:quizQuestionSetRevision(m)}),
         stars: correct === total ? 3 : 1,
         completed_at: new Date().toISOString(),
       };
@@ -316,6 +403,43 @@ export function createPreviewRepository() {
       prefs = v;
     },
     api: async (path, body) => {
+      if (path === '/v1/ai/history') return data.translationHistory || [];
+      const translation = ['/v1/translation','/v1/student-translation'].includes(path);
+      const reading = ['/v1/ai/reading','/v1/ai/student-reading'].includes(path);
+      if (translation || reading) {
+        const response = await fetch(translation ? '/local-ai/translate' : '/local-ai/read', {
+          method:'POST', headers:translation ? {'Content-Type':'application/json'} : {},
+          body:translation ? JSON.stringify({text:body.text,source_language:body.source_language,
+            target_language:body.target_language,model_version:'helsinki-opus-mt-pretrained-v1'}) : body
+        });
+        const result = await response.json().catch(()=>({}));
+        if (!response.ok) throw new Error(typeof result.detail==='string'?result.detail:'Local AI could not finish. Please retry.');
+        if (translation && body.save_history) {
+          (data.translationHistory ||= []).unshift({id:crypto.randomUUID(),source_text:body.text,
+            translation:result.translation,model_version:'helsinki-opus-mt-pretrained-v1',created_at:new Date().toISOString()});
+          persist();
+        }
+        if (reading && body.get('language')==='en' && body.get('adventure_step_id')) {
+          const child = data.children.find(c=>'preview:'+c.id===body.get('student_token'));
+          const state = child && missions.state(child);
+          const step = state?.stages.flatMap(stage=>stage.steps).find(item=>item.id===state.current_step_id && item.id===body.get('adventure_step_id'));
+          const material = step && data.materials.find(item=>item.id===step.material_id);
+          const page = Number(body.get('page_index')), part = Number(body.get('part_index'));
+          const expected = splitReadingText(material?.body.pages?.[page]?.english || '',true)[part];
+          if (expected && expected === body.get('expected_text') && result.speech_detected && result.recognition_status === 'recognized') {
+            const key = [child.id,step.id,step.material_version,page,part].join('|');
+            const passed = result.recognition_status === 'recognized' &&
+              result.matched_words?.length === result.expected_word_count &&
+              result.extra_words.length <= Math.max(1,Math.floor(result.expected_word_count/4));
+            const checks = data.readingChecks ||= {};
+            if (passed) checks[key] = true;
+            observePreviewWords(data,child.id,result);
+            persist();
+            result.adventure_evidence = {adventure: missions.state(child)};
+          }
+        }
+        return result;
+      }
       if(!body&&path.startsWith('/v1/offline/recordings?'))return {items:[],next_offset:null};
       if (!body && ["/v1/ai/jobs", "/v1/ai/history"].includes(path)) return [];
       throw new Error(

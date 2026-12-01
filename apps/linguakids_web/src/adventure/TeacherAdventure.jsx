@@ -3,13 +3,13 @@ import {uiText,useUiLanguage} from '../i18n';
 import {useSearchParams} from 'react-router-dom';
 import {useApp} from '../context';
 import {assignedGrades} from '../grade-scope';
-import {supportsWordGarden} from '../word-garden';
-import {Button,Field,Loading,Modal,Notice,Select,useAction} from '../ui';
+import {Button,Field,Loading,Notice,Select,useAction} from '../ui';
 import {useTeacherProgress} from './TeacherProgressContext';
 import {ProgressLoadNotice} from './TeacherStudentProgress';
 import {TeacherMissionMonitor} from './TeacherMissionMonitor';
 import {TeacherClassRewards} from './TeacherRewards';
-import {refreshSequenceMaterials,sequenceNeedsLibraryUpdate} from './teacher-sequence';
+import {TeacherReadingWords} from './TeacherReadingWords';
+import {availableMissionMaterials,incompleteMissionDetails,materialMissionSteps,refreshSequenceMaterials,sequenceNeedsLibraryUpdate} from './teacher-sequence';
 import './teacher-adventure.css';
 import {addMission,difficultyBands,normalizeMissionBands} from './mission-difficulty';
 
@@ -18,22 +18,39 @@ export function TeacherAdventure(){
   const {repository,user,data}=useApp(),action=useAction();
   const progress=useTeacherProgress(),[params,setParams]=useSearchParams();
   const grades=assignedGrades(user);
-  const [grade,setGrade]=useState(grades.includes(Number(params.get('grade')))?Number(params.get('grade')):data.children.find(child=>child.id===params.get('student'))?.grade_level||grades[0]||1),[path,setPath]=useState(null),[loading,setLoading]=useState(false),[review,setReview]=useState(null),[saved,setSaved]=useState(''),[loadError,setLoadError]=useState('');
+  const requestedGrade=Number(params.get('grade'))||data.children.find(child=>child.id===params.get('student'))?.grade_level;
+  const grade=grades.includes(requestedGrade)?requestedGrade:grades[0];
+  const [definition,setDefinition]=useState(null),[loading,setLoading]=useState(false),[saved,setSaved]=useState(''),[loadError,setLoadError]=useState('');
+  const [dirty,setDirty]=useState(false),[targetMission,setTargetMission]=useState('');
+  const path=definition?.grade===grade?definition.path:null;
   const request=useRef(0);
   const [newDifficulty,setNewDifficulty]=useState('beginner');
-  const view=['levels','progress','review','rewards'].includes(params.get('view'))?params.get('view'):'progress';
-  const learners=progress.byGrade[grade]||[];
+  const requestedView=params.get('view');
+  const view=requestedView==='review'?'words':['levels','progress','rewards','words'].includes(requestedView)?requestedView:'progress';
   async function load(){
     const current=++request.current;
-    setLoading(true);setLoadError('');setSaved('');
-    try{const definition=await repository.rpc('educator_adventure',{p_grade:Number(grade)});if(current===request.current)setPath(normalizeMissionBands(definition));}
+    if(!grade)return;
+    setLoading(true);setLoadError('');setSaved('');action.setError('');
+    try{
+      const value=await repository.rpc('educator_adventure',{p_grade:grade});
+      if(current===request.current){
+        setDefinition({grade,path:normalizeMissionBands(value)});
+        setDirty(false);setTargetMission('');
+      }
+    }
     catch(error){if(current===request.current)setLoadError(error.message||'Could not load this grade’s mission sequence. Try again.');}
     finally{if(current===request.current)setLoading(false);}
   }
-  useEffect(()=>{setPath(null);void load();return()=>{request.current++;};},[grade,repository]);
-  function changeStage(index,field,value){setPath(p=>({...p,stages:p.stages.map((s,i)=>i===index?{...s,[field]:value}:s)}));}
+  useEffect(()=>{setDirty(false);void load();return()=>{request.current++;};},[grade,repository]);
+  function editPath(edit){
+    setDefinition(previous=>previous?.grade===grade?{grade,path:edit(previous.path)}:previous);
+    setDirty(true);setSaved('');action.setError('');
+  }
+  function changeStage(id,field,value){
+    editPath(previous=>({...previous,stages:previous.stages.map(stage=>stage.id===id?{...stage,[field]:value}:stage)}));
+  }
   function move(from,index,to,offset){
-    setPath(previous=>{
+    editPath(previous=>{
       const stages=structuredClone(previous.stages),[step]=stages[from].steps.splice(index,1);
       if(from===to)stages[to].steps.splice(Math.max(0,Math.min(stages[to].steps.length,index+offset)),0,step);
       else stages[to].steps.push(step);
@@ -41,33 +58,89 @@ export function TeacherAdventure(){
     });
   }
   const used=new Set(path?.stages.flatMap(s=>s.steps.map(step=>step.material_id))||[]);
-  const missing=(data?.materials||[]).filter(m=>m.grade_level===Number(grade)&&['published','classroom'].includes(m.status)&&!used.has(m.id));
+  const unassigned=availableMissionMaterials(data.materials,grade).filter(material=>!used.has(material.id));
+  const incomplete=incompleteMissionDetails(path?.stages||[]);
+  const missionOptions=path?.stages.map((stage,index)=>[stage.id,`${index+1}. ${stage.title}`])||[];
+  const destination=missionOptions.some(([id])=>id===targetMission)?targetMission:missionOptions[0]?.[0]||'';
   const focusedMaterial=data.materials.find(material=>material.id===params.get('material')&&material.grade_level===Number(grade));
   const focusedStage=path?.stages.find(stage=>stage.steps.some(step=>step.material_id===focusedMaterial?.id));
-  const reviews=learners.filter(learner=>!params.get('student')||learner.child_id===params.get('student')).flatMap(learner=>learner.adventure.stages.flatMap(stage=>stage.steps.filter(step=>step.status==='needs_review').map(step=>({learner,stage,step}))));
   return <div className="teacher-adventure">
-    <div className="page-intro"><div><h2>{uiText('Missions')}</h2><p>{uiText('Manage the sequence for each grade, monitor progress, and review English reading checks.')}</p></div></div>
-    <Select label="Adventure grade" value={grade} disabled={action.busy} onChange={event=>{setPath(null);setReview(null);setGrade(Number(event.target.value));const next=new URLSearchParams(params);next.delete('student');setParams(next,{replace:true});}} values={grades.map(g=>[g,`Grade ${g}`])}/>
-    <div className="actions">{[['progress','Student progress'],['rewards','Achievements & rankings'],['review',`Reading reviews (${reviews.length})`],['levels','Arrange mission sequence']].map(([key,title])=><Button key={key} variant={view===key?'primary':'secondary'} onClick={()=>{const next=new URLSearchParams(params);next.set('view',key);setParams(next,{replace:true});}}>{uiText(title)}</Button>)}</div>
+    <div className="page-intro"><div><h2>{uiText('Missions')}</h2><p>{uiText('Arrange grade missions, monitor student progress, and find words to practice.')}</p></div></div>
+    <Select label="Adventure grade" value={grade||''} disabled={action.busy||dirty||!grades.length} onChange={event=>{const next=new URLSearchParams(params);next.set('grade',event.target.value);next.delete('student');next.delete('material');setParams(next);}} values={grades.map(g=>[g,`Grade ${g}`])}/>
+    {dirty&&<Notice>{uiText('Save or discard your mission edits before switching grades.')}</Notice>}
+    <div className="actions">{[['progress','Student progress'],['rewards','Achievements & rankings'],['words','Words to practice'],['levels','Arrange mission sequence']].map(([key,title])=><Button key={key} variant={view===key?'primary':'secondary'} onClick={()=>{const next=new URLSearchParams(params);next.set('view',key);setParams(next,{replace:true});}}>{uiText(title)}</Button>)}</div>
     <ProgressLoadNotice/>
     {loadError&&<Notice error>{loadError}</Notice>}
     {action.error&&<Notice error>{action.error}</Notice>}{saved&&<Notice>{saved}</Notice>}{loading&&<Loading/>}
-    {!path&&!loading&&<Button variant="secondary" onClick={load}>Reload adventure</Button>}
+    {!path&&!loading&&grade&&<Button variant="secondary" onClick={load}>Reload adventure</Button>}
     {path&&view==='levels'&&<fieldset disabled={action.busy} className="adventure-sequence-fields">
-      <div className="actions"><Select label="Difficulty for new mission" value={newDifficulty} onChange={e=>setNewDifficulty(e.target.value)} values={difficultyBands}/><Button variant="secondary" disabled={path.stages.length>=30} onClick={()=>setPath(previous=>addMission(previous,newDifficulty))}>{uiText('Add mission')}</Button></div>
-      <Notice>{uiText('Missions are grouped Beginner, Intermediate, then Advanced. Each mission needs its own lesson, game, English story and quiz. Add reviewed materials before saving an additional mission.')}</Notice>
+      <div className="actions"><Select label="Difficulty for new mission" value={newDifficulty} onChange={e=>setNewDifficulty(e.target.value)} values={difficultyBands}/><Button variant="secondary" disabled={path.stages.length>=30} onClick={()=>editPath(previous=>addMission(previous,newDifficulty))}>{uiText('Add mission')}</Button></div>
+      <Notice>{uiText('Missions are grouped Beginner, Intermediate, then Advanced. Each mission needs its own lesson, game, English story and quiz. Only assigned activities count toward a mission.')}</Notice>
       {focusedMaterial&&<Notice><strong>{focusedMaterial.title}</strong><br/>{focusedStage?`This material is in ${focusedStage.title}. Open that level below to change its position.`:'This material has not been included yet. Add it below, then review and save the sequence.'}</Notice>}
-      {sequenceNeedsLibraryUpdate(path,data.materials,grade)&&<Notice><strong>The material library has changed.</strong><p>Prepare an updated sequence to use current versions and remove archived activities. New tasks are placed in Level 1 for you to arrange. Previously recorded results stay in the student record.</p><Button variant="secondary" onClick={()=>setPath(previous=>refreshSequenceMaterials(previous,data.materials,grade))}>Prepare library updates</Button></Notice>}
+      {sequenceNeedsLibraryUpdate(path,data.materials,grade)&&<Notice><strong>{uiText('Some assigned materials changed.')}</strong><p>{uiText('Refresh those activities to use current versions. Unassigned materials stay in the library and recorded results stay in the student record.')}</p><Button variant="secondary" onClick={()=>editPath(previous=>refreshSequenceMaterials(previous,data.materials,grade))}>{uiText('Refresh assigned activities')}</Button></Notice>}
       <Notice>Editing preserves recorded quiz attempts. Completed credit is retained for unchanged material versions and game modes. Updated materials require a new check. Every level needs a lesson, game, story and quiz.</Notice>
       {!path.stages.length&&<Notice error>Add available lessons, games, English stories and quizzes for this grade before preparing its adventure.</Notice>}
-      {missing.length>0&&<section className="panel"><h3>New grade materials to include</h3>{missing.map(material=><div className="adventure-edit-step" key={material.id}><span>{material.kind} · {material.title}</span><Button variant="secondary" onClick={()=>setPath(p=>({...p,stages:p.stages.map((s,i)=>i? s:{...s,steps:[...s.steps,...(material.kind==='game'?(supportsWordGarden(material.body?.pairs)?['matching','word-builder']:['matching']):['read']).map(mode=>({id:`${material.id}:${material.version}:${mode}`,material_id:material.id,material_version:material.version,title:material.title,kind:material.kind,...(material.kind==='game'?{mode}:{})}))]})}))} disabled={!path.stages.length}>Add to Level 1</Button></div>)}</section>}
-      {path.stages.map((stage,i)=><details className="panel adventure-edit-level" key={stage.id}><summary><strong>Level {i+1}: {stage.title}</strong> · {uiText(stage.difficulty)} · {stage.steps.length} tasks</summary><Field label={`Level ${i+1} title`} value={stage.title} maxLength={70} onChange={event=>changeStage(i,'title',event.target.value)}/><Field label={`Level ${i+1} subtitle`} value={stage.subtitle||''} maxLength={70} onChange={event=>changeStage(i,'subtitle',event.target.value)}/><Select label={`Difficulty for mission ${i+1}`} value={stage.difficulty} onChange={event=>{const difficulty=event.target.value;setPath(previous=>({...previous,stages:previous.stages.map(item=>item.id===stage.id?{...item,difficulty}:item).sort((a,b)=>difficultyBands.indexOf(a.difficulty)-difficultyBands.indexOf(b.difficulty))}));}} values={difficultyBands}/>{!stage.steps.length&&<Button variant="ghost" onClick={()=>setPath(previous=>({...previous,stages:previous.stages.filter(item=>item.id!==stage.id)}))}>{uiText('Remove empty draft mission')}</Button>}<ol>{stage.steps.map((step,j)=><li key={step.id} className="adventure-edit-step"><span><small>{j+1}. {step.kind}{step.mode?` · ${step.mode}`:''}</small><strong>{step.title}</strong></span><div className="actions"><Button variant="ghost" disabled={j===0} aria-label={`Move ${step.title} earlier`} onClick={()=>move(i,j,i,-1)}>↑</Button><Button variant="ghost" disabled={j===stage.steps.length-1} aria-label={`Move ${step.title} later`} onClick={()=>move(i,j,i,1)}>↓</Button><Select label={`Level for ${step.title}${step.mode?` ${step.mode}`:''}`} value={i} onChange={e=>move(i,j,Number(e.target.value),0)} values={path.stages.map((s,index)=>[index,`Level ${index+1}`])}/></div></li>)}</ol></details>)}
-      <div className="actions"><Button disabled={action.busy||!path.stages.length} onClick={()=>action.run(async()=>{const result=await repository.rpc('save_adventure',{p_grade:Number(grade),p_revision:path.revision,p_stages:path.stages});setPath(result);await progress.refresh();setSaved('Adventure sequence saved. Students will be asked to reopen an outdated activity.');})}>Save level sequence</Button><Button variant="secondary" disabled={action.busy} onClick={load}>Discard unsaved edits / Reload</Button></div>
+      {unassigned.length>0&&<details className="panel adventure-edit-level" open={focusedMaterial&&!focusedStage||undefined}>
+        <summary><strong>{uiText('Optional grade materials')} ({unassigned.length})</strong></summary>
+        {destination&&<Select label="Add new materials to" value={destination} onChange={event=>setTargetMission(event.target.value)} values={missionOptions}/>}
+        {unassigned.map(material=><div className="adventure-edit-step" key={material.id}>
+          <span>{uiText(material.kind)} · {material.title}</span>
+          <Button variant="secondary" disabled={!destination} onClick={()=>editPath(previous=>({...previous,
+            stages:previous.stages.map(stage=>stage.id===destination?
+              {...stage,steps:[...stage.steps,...materialMissionSteps(material)]}:stage)
+          }))}>{uiText('Add to selected mission')}</Button>
+        </div>)}
+      </details>}
+      {difficultyBands.map(band=>{
+        const stages=path.stages.filter(stage=>stage.difficulty===band);
+        if(!stages.length)return null;
+        return <section className="adventure-difficulty-group" key={band} aria-label={uiText(band)}>
+          <h3>{uiText(band)} <small>({stages.length})</small></h3>
+          {stages.map(stage=>{
+            const i=path.stages.indexOf(stage);
+            return <details className="panel adventure-edit-level" key={stage.id}>
+              <summary><strong>Level {i+1} · {stage.title}</strong> <small>{stage.steps.length} {uiText('tasks')}</small></summary>
+              {stage.subtitle&&<p>{stage.subtitle}</p>}
+              <Field label={`Level ${i+1} title`} value={stage.title} maxLength={70} onChange={event=>changeStage(stage.id,'title',event.target.value)}/>
+              <Field label={`Level ${i+1} subtitle`} value={stage.subtitle||''} maxLength={70} onChange={event=>changeStage(stage.id,'subtitle',event.target.value)}/>
+              <Select label={`Difficulty for mission ${i+1}`} value={stage.difficulty} onChange={event=>{
+                const difficulty=event.target.value;
+                editPath(previous=>({...previous,stages:previous.stages.map(item=>item.id===stage.id?
+                  {...item,difficulty}:item).sort((a,b)=>difficultyBands.indexOf(a.difficulty)-difficultyBands.indexOf(b.difficulty))}));
+              }} values={difficultyBands}/>
+              {!stage.steps.length&&<Button variant="ghost" onClick={()=>editPath(previous=>({...previous,
+                stages:previous.stages.filter(item=>item.id!==stage.id)
+              }))}>{uiText('Remove empty draft mission')}</Button>}
+              <ol>{stage.steps.map((step,j)=><li key={step.id} className="adventure-edit-step">
+                <span><small>{j+1}. {uiText(step.kind)}{step.mode?` · ${step.mode}`:''}</small><strong>{step.title}</strong></span>
+                <div className="actions">
+                  <Button variant="ghost" disabled={j===0} aria-label={`Move ${step.title} earlier`} onClick={()=>move(i,j,i,-1)}>↑</Button>
+                  <Button variant="ghost" disabled={j===stage.steps.length-1} aria-label={`Move ${step.title} later`} onClick={()=>move(i,j,i,1)}>↓</Button>
+                  <Select label={`Level for ${step.title}${step.mode?` ${step.mode}`:''}`} value={i}
+                    onChange={event=>move(i,j,Number(event.target.value),0)} values={path.stages.map((_,index)=>[index,`Level ${index+1}`])}/>
+                </div>
+              </li>)}</ol>
+            </details>;
+          })}
+        </section>;
+      })}
+      {dirty&&incomplete.length>0&&<Notice><ul>{incomplete.map(({index,missing,needsTitle})=><li key={index}>
+        {uiText('Level {0} still needs {1}.',[index+1,[...(needsTitle?[uiText('a title')]:[]),...missing.map(kind=>uiText(kind))].join(', ')])}
+      </li>)}</ul></Notice>}
+      <div className="actions">
+        <Button disabled={action.busy||!dirty||!path.stages.length||!!incomplete.length}
+          onClick={()=>action.run(async()=>{
+            const result=await repository.rpc('save_adventure',{p_grade:grade,p_revision:path.revision,p_stages:path.stages});
+            setDefinition({grade,path:normalizeMissionBands(result)});setDirty(false);
+            await progress.refresh();
+            setSaved(uiText('Adventure sequence saved. Students will be asked to reopen an outdated activity.'));
+          })}>{uiText('Save level sequence')}</Button>
+        <Button variant="secondary" disabled={action.busy} onClick={load}>{uiText('Discard unsaved edits / Reload')}</Button>
+      </div>
     </fieldset>}
     {view==='progress'&&<TeacherMissionMonitor grade={grade}/>}
     {view==='rewards'&&<TeacherClassRewards grade={grade}/>}
-    {view==='review'&&<section className="panel"><h3>Teacher reading review</h3><p>The AI checks recognized words, not validated pronunciation quality. Listen to the child read, then approve only if your own review confirms the passage. Approval does not create a quiz score.</p>{!reviews.length&&<p>{progress.errors[grade]?'Reading checks could not be loaded. Refresh to try again.':progress.loading?'Checking reading reviews…':'No uncertain reading checks awaiting review.'}</p>}{params.get('student')&&<Button variant="secondary" onClick={()=>{const next=new URLSearchParams(params);next.delete('student');setParams(next,{replace:true});}}>Show all reading reviews</Button>}{reviews.map(item=><article className="adventure-reading-review" key={item.learner.child_id+item.step.id}><div><strong>{item.learner.nickname}</strong><p>{item.stage.title} · {item.step.title}</p><small>{item.step.reading_checked}/{item.step.reading_total} English reading parts confirmed by AI.</small></div><Button variant="secondary" onClick={()=>setReview(item)}>Review observed reading</Button></article>)}<Button variant="secondary" onClick={progress.refresh} disabled={progress.loading}>Refresh reading checks</Button></section>}
-    {review&&<Modal title={`Review ${review.learner.nickname}'s reading`} onClose={()=>setReview(null)}><form className="form-stack" onSubmit={event=>{event.preventDefault();const reason=new FormData(event.currentTarget).get('reason');action.run(async()=>{await repository.rpc('approve_adventure_reading',{p_child_id:review.learner.child_id,p_step_id:review.step.id,p_reason:reason});setReview(null);await progress.refresh();setSaved('Teacher reading approval saved. The learner can reopen the story and finish this step.');});}}><p>{review.step.title}</p><p>Observe the learner reading the full English story before approving. AI uncertainty alone is not a failed pronunciation grade.</p><Field label="Teacher observation and reason" name="reason" required minLength={10} maxLength={1000}/><label className="checkbox"><input type="checkbox" required/>I observed the child read this story and approve their reading.</label>{action.error&&<Notice error>{action.error}</Notice>}<Button type="submit" disabled={action.busy}>Approve observed reading</Button></form></Modal>}
+    {view==='words'&&<TeacherReadingWords key={grade} grade={grade}/>}
   </div>;
 }
 

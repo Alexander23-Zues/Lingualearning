@@ -1,14 +1,17 @@
 -- Temporary adult, child, and progress fixtures are rolled back.
 do $$
-declare teacher uuid:=gen_random_uuid(); child_id uuid; token text; g integer;
+declare teacher uuid; child_id uuid; token text; g integer;
   m record; q jsonb; result jsonb; chosen jsonb; snapshot jsonb; expected integer;
 begin
   begin
     if (select count(*) from public.learning_materials where source_label='LinguaKids grade pathways · original supplemental enrichment v3')<>54 then raise exception 'Missing grade activities';end if;
-    insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data)
-      values(teacher,'grade-pathway-fixture@example.invalid',now(),'{"name":"Grade Fixture","grade_levels":[1,2,3,4,5,6],"role":"administrator"}');
-    if (select role from public.profiles where id=teacher)<>'educator' then raise exception 'Client metadata changed registration privileges';end if;
     for g in 1..6 loop
+      teacher:=gen_random_uuid();
+      insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data)
+        values(teacher,'grade-pathway-fixture-'||g||'@example.invalid',now(),
+          jsonb_build_object('name','Grade Fixture','school_name','Synthetic School','grade_levels',jsonb_build_array(g),'role','administrator'));
+      if not exists(select 1 from public.profiles where id=teacher and role='educator' and registered_grade=g) then
+        raise exception 'Client metadata changed registration privileges or assigned the wrong grade';end if;
       for m in select kind,count(*) as n from public.learning_materials where grade_level=g and source_label='LinguaKids grade pathways · original supplemental enrichment v3' group by kind loop
         if m.n<>3 then raise exception 'Grade % is missing % activities',g,m.kind;end if;
       end loop;

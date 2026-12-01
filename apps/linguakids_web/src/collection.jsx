@@ -9,7 +9,7 @@ export function CollectionCapture(){
   useEffect(()=>{
     if(!repository.collection||!user||!location.pathname.startsWith('/workspace')&&!location.pathname.startsWith('/student')&&location.pathname!=='/collection')return;
     function capture(event){
-      const form=event.target.closest('form');if(!form||form.querySelector('input[type="password"]'))return;
+      const form=event.target.closest('form');if(!form||form.dataset.collectionDraft==='ignore'||form.querySelector('input[type="password"]'))return;
       const fields={};form.querySelectorAll('input,textarea,select').forEach((input,index)=>{
         if(['password','file','hidden','submit','button'].includes(input.type)||/password|token|secret/i.test(input.name))return;
         const name=input.name||input.getAttribute('aria-label')||input.closest('label')?.querySelector('span')?.textContent||'field-'+index;
@@ -24,9 +24,11 @@ export function CollectionCapture(){
 }
 export function CollectionBanner(){
   const {repository,user,locked}=useApp();const[status,setStatus]=useState(repository.collectionStatus?.()||{});
+  const location=useLocation();
+  const inline=location.pathname==='/workspace/journey'&&new URLSearchParams(location.search).get('view')==='words';
   useEffect(()=>repository.collection?repository.subscribeCollection(setStatus):undefined,[repository]);
   if(!repository.collection)return null;
-  return <aside className="collection-banner" aria-label="Offline collection status">
+  return <aside className={`collection-banner${inline?' collection-banner-inline':''}`} aria-label="Offline collection status">
     <strong>Offline collection · this laptop</strong>
     <span role="status">{status.pending?`${status.pending} input(s) waiting for local disk`:status.lastSaved?'Saved to local database':'Local database · no cloud upload'}</span>
     {status.error&&<span role="alert">{status.error}</span>}
@@ -54,7 +56,7 @@ export function CollectionPage(){
     </form></section>
     <section className="panel"><h2>Recent recordings</h2><p>Audio is retained for this collection. A saved recording is not proof of correct pronunciation. Teacher review can be added above using its recording ID.</p>
       {stats.recent_recordings.map(r=>{const m=JSON.parse(r.metadata);return <article className="collection-record" key={r.id}><strong>{m.expected_text}</strong><small>{r.id} · {m.language} · {m.duration_seconds?.toFixed(1)} seconds · {m.complete?'Stopped normally':'Partial checkpoint'}</small><audio controls preload="none" src={'/collection/audio/'+r.id}/></article>;})}
-      {!stats.recordings&&<p>No recordings saved yet. Open a student’s story and choose Practice reading this story.</p>}
+      {!stats.recordings&&<p>No saved recordings in this collection.</p>}
     </section><section className="panel"><h2>Recovered input drafts</h2><p>Unsubmitted form inputs are retained here, including inputs from a closed form. Final activity results are listed separately in Reports & Gradebook.</p>
       {stats.draft_records.map(r=><details key={r.id}><summary>{r.title||r.kind} · {r.captured_at}</summary><pre>{JSON.stringify(r.fields||r.answers||r,null,2)}</pre></details>)}
     </section></>:<Loading text="Reading the local collection…"/>}

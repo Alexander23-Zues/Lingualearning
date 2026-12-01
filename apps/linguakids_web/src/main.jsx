@@ -42,10 +42,11 @@ async function main() {
       "Public connection settings are missing. Start LinguaKids with Open LinguaKids App.cmd.",
     );
   const config = await response.json();
+  const demoBuild = import.meta.env.MODE === "preview" || import.meta.env.MODE === "development";
   const repository = config.LOCAL_COLLECTION
     ? (await import("./collection-repository")).createCollectionRepository(config)
-    : config.PREVIEW
-    ? (await import("./preview")).createPreviewRepository()
+    : demoBuild && config.PREVIEW
+    ? (await import("./preview")).createPreviewRepository(config)
     : createRepository(config);
   createRoot(document.getElementById("root")).render(
     <App repository={repository} />,

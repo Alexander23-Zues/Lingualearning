@@ -196,8 +196,11 @@ it("opens a student’s assigned mission and keeps teacher previews out of stude
 });
 it("removes a local download without changing or deleting the shared material", async () => {
   const { repository, rpc } = await mount("lessons");
+  const heading = await screen.findByRole("heading", { name: "A little seed, a big discovery", exact: true });
+  const lesson = within(heading.closest("article"));
+  fireEvent.click(lesson.getByRole("button", { name: /More actions/ }));
   fireEvent.click(
-    screen.getByRole("button", { name: "Save offline", exact: true }),
+    lesson.getByRole("button", { name: "Save offline", exact: true }),
   );
   await screen.findByText(/saved to Downloads/);
   const navigation = screen.getByRole("navigation", {
@@ -206,9 +209,10 @@ it("removes a local download without changing or deleting the shared material", 
   fireEvent.click(
     within(navigation).getByRole("link", { name: "Downloads", exact: true }),
   );
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Remove download" }),
-  );
+  const savedHeading = await screen.findByRole("heading", { name: "A little seed, a big discovery", exact: true });
+  const saved = within(savedHeading.closest("article"));
+  fireEvent.click(saved.getByRole("button", { name: /More actions/ }));
+  fireEvent.click(saved.getByRole("button", { name: "Remove download" }));
   await screen.findByRole("heading", {
     name: "No saved downloads yet",
   });

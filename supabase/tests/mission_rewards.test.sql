@@ -8,7 +8,7 @@ declare
  v_questions jsonb;v_stages jsonb:='[]';v_definition jsonb;v_result jsonb;v_state jsonb;v_progress jsonb;
  v_question_ids uuid[]:='{}';v_correct uuid[]:='{}';v_wrong uuid[]:='{}';v_answers jsonb:='{}';
  v_story_submission uuid:=gen_random_uuid();v_quiz_submission uuid:=gen_random_uuid();
- v_rewards jsonb;v_peer uuid;v_advanced uuid;v_hidden uuid;v_other_owner uuid:=gen_random_uuid();v_assessment uuid;v_denied_rewards boolean;v_teacher_rows jsonb;v_original_title text;v_i integer;v_j integer;v_denied boolean;v_count integer;v_material record;v_case jsonb;v_decision text;
+ v_rewards jsonb;v_peer uuid;v_advanced uuid;v_hidden uuid;v_other_owner uuid:=gen_random_uuid();v_assessment uuid;v_legacy_submission uuid:=gen_random_uuid();v_denied_rewards boolean;v_teacher_rows jsonb;v_original_title text;v_i integer;v_j integer;v_denied boolean;v_count integer;v_material record;v_case jsonb;v_decision text;
 begin
  if current_database()<>'linguakids_final_placement' then raise exception 'Use the isolated synthetic test database';end if;
  perform set_config('session_replication_role','replica',true);
@@ -74,12 +74,13 @@ begin
  begin perform public.student_mission_rewards(repeat('0',64));exception when sqlstate '42501' then v_denied_rewards:=true;end;
  if not v_denied_rewards then raise exception 'Invalid student session reached rewards';end if;
  -- Complete a real guided mission using the existing grader and evidence writer.
+ perform public.student_complete_tutorial(v_token);
  v_result:=public.student_adventure_complete(v_token,v_materials[1]::text||':1:read',(v_definition->>'revision')::int,gen_random_uuid(),'{}');
  v_result:=public.student_adventure_complete(v_token,v_materials[2]::text||':1:matching',(v_definition->>'revision')::int,gen_random_uuid(),'{"bird":"ibon"}');
  execute 'set local role service_role';
  v_result:=public.adventure_record_reading(v_token,v_materials[3]::text||':1:read',0,0,'{"recognition_status":"recognized","speech_detected":true,"expected_word_count":5,"matched_words":["the","small","bird","is","blue"],"extra_words":[]}');
  execute 'set local role anon';
- v_result:=public.student_adventure_complete(v_token,v_materials[3]::text||':1:read',(v_definition->>'revision')::int,v_story_submission,'{}');
+ v_result:=public.student_adventure_complete(v_token,v_materials[3]::text||':1:read',(v_definition->>'revision')::int,v_story_submission,'{"_visited_pages":[0]}');
  v_rewards:=public.student_mission_rewards(v_token);
  if (v_rewards->>'earned_count')::int<>0 then raise exception 'Partial mission received a badge';end if;
  for v_j in 1..5 loop v_answers:=v_answers||jsonb_build_object(v_question_ids[v_j]::text,case when v_j<=4 then v_correct[v_j] else v_wrong[v_j] end);end loop;
@@ -91,8 +92,17 @@ begin
  -- Independent synthetic peer states exercise ties and approved skipped missions.
  execute 'set local role authenticated';
  v_assessment:=public.save_english_assessment(v_advanced,'{"source_key":"synthetic-rewards","source_title":"Synthetic English fixture only","assessment_date":"2026-01-01","reading_profile":"Other / teacher review","language":"en","notes":"Synthetic test only"}');
- perform public.confirm_adventure_placement(v_advanced,v_assessment,'review-mission-2',(v_definition->>'revision')::int,'Synthetic teacher reviewed the English fixture.');
  execute 'reset role';
+ -- Historical learners retain their already-started sequence after calling the optional tutorial.
+ insert into private.adventure_placements(child_id,evidence_id,approved_by,approved_stage_id,selected_stage_id,path_revision,reason)
+ values(v_advanced,v_assessment,v_owner,'review-mission-2','review-mission-2',(v_definition->>'revision')::int,'Historical starting point in this fixture.');
+ insert into public.learning_attempts(submission_id,child_id,material_id,material_version,correct_count,total_count,stars)
+ values(v_legacy_submission,v_advanced,v_materials[5],1,1,1,1);
+ insert into private.adventure_submissions(submission_id,child_id,step_id,stage_id)
+ values(v_legacy_submission,v_advanced,v_materials[5]::text||':1:read','review-mission-2');
+ if private.adventure_state(v_advanced)->>'tutorial_status' is distinct from 'optional'
+     or private.adventure_state(v_advanced)#>>'{stages,0,status}' is distinct from 'not-assigned'
+   then raise exception 'Existing assigned sequence was lost';end if;
  insert into private.adventure_progress(child_id,step_id,passed,status)
  select v_peer,s->>'id',true,'completed' from jsonb_array_elements(v_definition->'stages'->0->'steps') s;
  insert into private.adventure_progress(child_id,step_id,passed,status)

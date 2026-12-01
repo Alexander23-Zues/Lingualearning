@@ -1,18 +1,21 @@
-"""Reading recognition, deliberately NOT phoneme/pronunciation assessment."""
+"""Reading recognition and optional sound checks for supported English lines."""
 import io
+import re
 import wave
 from dataclasses import dataclass
 
 import numpy as np
 
 from .memory import trim_memory
-from .reading_comparison import compare_reading, tokens, words
+from .reading_comparison import compare_reading, recognized_reading, unverified_reading, words
+from .short_a_pronunciation import ShortAPronunciation
 
 
 @dataclass(frozen=True)
 class Recognition:
     transcript: str
     unclear: bool = False
+    word_times: tuple[tuple[float, float] | None, ...] = ()
 
 
 def validate_wav(data: bytes) -> float:
@@ -79,6 +82,82 @@ class ReadingRuntime:
     def recognize(self, data: bytes, language: str) -> str:
         return self.recognize_with_details(data, language).transcript
 
+    def check(self, data: bytes, expected: str, language: str, clip_breaks: str | None,
+              pronunciation: ShortAPronunciation | None = None) -> dict:
+        if not clip_breaks:
+            return self.check_sentence(data, expected, language, pronunciation)
+
+        sentences = re.split(r'(?<=[.!?])\s+(?=\S)', expected.strip())
+        try:
+            breaks = [int(frame) for frame in clip_breaks.split(',')]
+        except ValueError as error:
+            raise ValueError('Record each sentence again.') from error
+        with wave.open(io.BytesIO(data), 'rb') as source:
+            boundaries = [0, *breaks, source.getnframes()]
+            lengths = [end - start for start, end in zip(boundaries, boundaries[1:])]
+            if len(sentences) != len(lengths) or not 2 <= len(sentences) <= 8 or min(lengths) <= 0:
+                raise ValueError('Record each sentence again.')
+            results = []
+            for sentence, length, start in zip(sentences, lengths, boundaries):
+                fragment = io.BytesIO()
+                with wave.open(fragment, 'wb') as wav:
+                    wav.setparams(source.getparams())
+                    wav.writeframes(source.readframes(length))
+                result = self.check_sentence(fragment.getvalue(), sentence, language, pronunciation)
+                offset = round(start * 1000 / source.getframerate())
+                for row in result['word_results']:
+                    if 'start_ms' in row and row['end_ms'] <= length * 1000 / source.getframerate() + 1:
+                        row['start_ms'] += offset
+                        row['end_ms'] += offset
+                    else:
+                        row.pop('start_ms', None)
+                        row.pop('end_ms', None)
+                results.append(result)
+        for index, result in enumerate(results, 1):
+            if result['recognition_status'] != 'recognized':
+                return {
+                    **unverified_reading(len(words(expected)), speech_detected=any(item['speech_detected'] for item in results)),
+                    'unclear_sentence': index,
+                }
+        result = recognized_reading(
+            ' '.join(item['transcript'] for item in results if item['transcript']),
+            *([entry for item in results for entry in item[key]]
+              for key in ('matched_words', 'missing_words', 'extra_words', 'word_results')),
+        )
+        if any(item['pronunciation_assessment_available'] for item in results):
+            result.update(assessment_type='short_a_pronunciation', pronunciation_assessment_available=True)
+        return result
+
+    def check_word_practice(self, data, expected, pronunciation, trained_practice):
+        uses_zipa = pronunciation is not None and pronunciation.supports(expected)
+        if uses_zipa:
+            result = pronunciation.check(data, expected)
+            if result is not None:
+                return result
+        trained = trained_practice.evaluate(expected, data)
+        if trained is not None:
+            return trained
+        if not uses_zipa:
+            return self.check_sentence(data, expected, 'en', None)
+        heard = self.recognize_with_details(data, 'en')
+        return unverified_reading(len(words(expected)), speech_detected=bool(heard.unclear or words(heard.transcript)))
+
+    def check_sentence(self, data: bytes, expected: str, language: str,
+                       pronunciation: ShortAPronunciation | None) -> dict:
+        use_sounds = language == 'en' and pronunciation is not None and pronunciation.supports(expected)
+        if use_sounds:
+            result = pronunciation.check(data, expected)
+            if result is not None:
+                return result
+
+        heard = self.recognize_with_details(data, language)
+        result = compare_reading(expected, heard.transcript, unclear=heard.unclear,
+                                 spoken_times=heard.word_times)
+        if use_sounds and result['speech_detected']:
+            # A transcript alone cannot settle an inconclusive vowel check.
+            return unverified_reading(len(words(expected)), speech_detected=True)
+        return result
+
     def recognize_with_details(self, data: bytes, language: str) -> Recognition:
         validate_wav(data)
         # Input is already mono PCM at Whisper's 16 kHz sample rate.
@@ -94,10 +173,16 @@ class ReadingRuntime:
                                            beam_size=3, vad_filter=True, temperature=0,
                                            vad_parameters={'threshold': 0.4, 'min_silence_duration_ms': 650,
                                                            'min_speech_duration_ms': 96, 'speech_pad_ms': 350},
-                                           condition_on_previous_text=False)
+                                           condition_on_previous_text=False, word_timestamps=True)
         segments = list(segments)
         transcript = ' '.join(segment.text.strip() for segment in segments).strip()[:1200]
         spoken = [segment for segment in segments if words(segment.text)]
         # Confidence is a retry cue. It does not measure how the learner pronounced a word.
         unclear = bool(spoken and all(segment.avg_logprob < -1.2 for segment in spoken))
-        return Recognition(transcript, unclear)
+        timed_words = [
+            (word, (entry.start, entry.end) if len(words(entry.word)) == 1 else None)
+            for segment in spoken for entry in (getattr(segment, 'words', None) or [])
+            for word in words(entry.word)
+        ]
+        word_times = tuple(span for _, span in timed_words) if [word for word, _ in timed_words] == words(transcript) else ()
+        return Recognition(transcript, unclear, word_times)

@@ -8,9 +8,9 @@ const row=(id,state)=>({child:{id,grade_level:1},summary:{state}});
 const attempt=(id,child,correct,date='2026-11-24T08:00:00Z',version=1)=>({id,child_id:child,material_id:'quiz',material_version:version,activity_kind:'quiz',correct_count:correct,total_count:5,completed_at:date});
 beforeEach(()=>setUiLanguage('en'));
 it('counts all workflow states once and keeps missing progress distinct',()=>{
- const groups=missionDistribution([row('a','not-started'),row('b','in-progress'),row('c','reading-review'),row('d','pending-scoring'),row('e','quiz-retry'),row('f','completed'),row('g','unavailable'),row('h','unprepared')]);
+ const groups=missionDistribution([row('a','not-started'),row('b','in-progress'),row('c','reading-retry'),row('d','pending-scoring'),row('e','quiz-retry'),row('f','completed'),row('g','unavailable'),row('h','unprepared')]);
  expect(groups.map(group=>group.count)).toEqual([1,1,3,1,2]);
- expect(matchesMissionFilter('reading-review','needs-attention')).toBe(true);
+ expect(matchesMissionFilter('reading-retry','needs-attention')).toBe(true);
  expect(matchesMissionFilter('unavailable','not-started')).toBe(false);
  expect(matchesMissionFilter('unprepared','not-ready')).toBe(true);
  expect(matchesMissionFilter('quiz-retry','quiz-retry')).toBe(true);

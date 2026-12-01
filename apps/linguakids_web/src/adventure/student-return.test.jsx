@@ -10,7 +10,7 @@ beforeEach(()=>{
 });
 function mount(){render(<MemoryRouter initialEntries={['/student']}><Routes><Route path="/student" element={<StudentAdventure Reader={()=>null}/>}/><Route path="/adult-unlock" element={<h1>Educator verification gate</h1>}/></Routes></MemoryRouter>);}
 it('returns from the student map to educator verification without unlocking classroom records',async()=>{
- mount();const button=await screen.findByRole('button',{name:'Back to teacher'});fireEvent.click(button);
+ mount();const button=await screen.findByRole('button',{name:'Bumalik sa guro'});fireEvent.click(button);
  expect(await screen.findByRole('heading',{name:'Educator verification gate'})).toBeTruthy();
  expect(fixture.lock).not.toHaveBeenCalled();expect(fixture.childSession).not.toHaveBeenCalled();
 });

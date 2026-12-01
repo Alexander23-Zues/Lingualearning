@@ -70,9 +70,21 @@ into Flutter or a `--dart-define`. Required server variables:
 | `MODEL_PACKAGE_ROOT` | Locally mounted immutable releases, indexed by model version |
 | `TRAINING_BASE_PACKAGE_PATH` | Verified local Marian foundation pair for the worker; defaults to `services/inference/models/opus-baseline-v1` |
 | `READING_MODEL_PATH` | Locally downloaded Faster-Whisper directory |
+| `SHORT_A_MODEL_PATH` | Optional local ZIPA-CR Small directory with `model.int8.onnx` and `tokens.txt` for the Grade 1 short-a mission pilot |
 | `INFERENCE_CONCURRENCY` | Bounded CPU/GPU tasks, default 1 |
 | `INFERENCE_TIMEOUT_SECONDS` | Translation timeout, default 18; recognition allows 60 seconds |
 | `CORS_ORIGINS` | JSON list of approved Flutter web origins |
+
+The optional pilot checks the two sentences beginning “Sam has a cap” in the
+Grade 1 mission, including separate sentence recordings. It highlights confident
+short-a vowel substitutions inline. An inconclusive sound check earns no credit.
+The ZIPA model is optional and the speech service falls back to Whisper if the
+model files are absent or cannot be loaded.
+
+Use the CC BY 4.0 [ZIPA-CR Small 300k model files](https://huggingface.co/anyspeech/zipa-small-crctc-300k/tree/2f458a4dd4102d49d2c7e54d9ccf69c660866256)
+from Zhu et al. ([ZIPA paper](https://aclanthology.org/2025.acl-long.961/)).
+Set `SHORT_A_MODEL_PATH` to the folder containing both files and restart the
+inference service. `/health` reports `short_a_ready` when the model loaded.
 
 Paths are relative to the process working directory. Run commands below from the
 repository root. `API_BASE_URL` supplied to Flutter is public configuration only.
@@ -297,3 +309,304 @@ Physical microphone/replay, Android compilation and native Filipino speech/TTS
 checks remain pending: there is no Android SDK/device here and only an English
 system voice is installed. Advanced phoneme-level pronunciation assessment remains
 unimplemented; speech word matching is explicitly reading recognition.
+
+## Mission pronunciation practice and evaluation
+
+- A flagged word opens a short listening and recording activity using the current lesson vocabulary for any available Filipino clue. Its recording check is separate from mission completion. Word playback follows the time ranges returned by Whisper or the local ZIPA pilot. Unclear audio gets a retry cue.
+- The optional ZIPA sound check covers the known Grade 1 Short a lines and the practice targets **cap**, **map**, **bag**, and **cat**. Other checks use recognized words. The classroom report keeps its existing word flags from usable mission checks.
+- Model candidates are compared outside the classroom workflow. The comparison accepts the same private English WAV labels as the child-reading benchmark plus a teacher's zero-based `teacher_flagged_positions` list. It reports precision, recall, coverage, and recording counts where a score was withheld. Calibrate cutoffs on different speakers from the final evaluation set.
+- Use `python scripts/benchmark_pronunciation_candidates.py --help` for the local ZIPA, separate Phonoryx installation, and optional Cadence-style Azure Speech comparison. Phonoryx's experimental score is limited to single English words. Azure uses its supported English locale and only submits rows explicitly marked `external_processing_approved: true` when `--azure` is selected.
+
+References for the lesson workflow and timing are [MYNAH](https://github.com/Rishiii57/Wispr-hackathon), [Estonian Reading Tracker](https://github.com/Danbog32/estonian-reading-tracker), and [AR.AI ReadingTutor PH](https://github.com/kacastle/AR.AI). Candidate documentation is available from [Cadence](https://github.com/jfhack/cadence), [Microsoft Azure Speech](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/rest-speech-to-text-short), and [Phonoryx](https://github.com/zhihz/Phonoryx).
+
+### Local pretrained word practice
+
+[Pronunciada 1.1.4](https://github.com/moglearn/pronunciada) adds an optional
+local CPU fallback for English practice of **cap**, **map**, **bag**, and **cat**.
+The existing sound checker runs first. The fallback can confirm a clear word
+or flag a strong vowel contrast such as *cup* when the prompt is *cap*. It
+withholds a result when the audio or phoneme evidence is unclear. Only the
+required read-aloud submission can produce mission completion evidence.
+
+Install `pronunciada==1.1.4` into the inference environment and set `PRONUNCIADA_CACHE` to a private
+local model directory. With the variable set, run
+`python -c "from pronunciada import Scorer; Scorer('en', precision='int8', prosody=False)"`
+once while online to populate the checkpoint. The inference service checks for
+the cached model before loading it. Check `pronunciada_practice_ready` on the
+local inference health endpoint.
+
+For comparison, the private benchmark accepts `--pronunciada` and
+`--openpronounce-model` alongside the current ZIPA or Phonoryx options. The
+benchmark uses Pronunciada's published coaching flags, which is a different
+policy from the learner-facing four-word practice. OpenPronounce runs from a
+local checkpoint with transcription and synthetic reference creation disabled.
+
+## Student translation checker
+
+Open **Tagasalin → Magsanay magsalin** for ten English-to-Filipino exercises
+per day from the learner's grade. The browser checks the answer locally and
+saves progress. The learner can listen, revise their answer, or compare it
+with an example.
+
+Every prompt has approved Filipino alternatives. The checker also recognizes
+common spelling variants and specific changes in word order that preserve
+meaning. The six original exercises and “I see a red bag.” use multinomial
+logistic regression trained on 184 authored examples of complete, incomplete,
+and meaning-changing translations. Model features include single words and
+sequences of two or three words. For the red-bag exercise, a trained prediction
+can flag a changed or missing detail. A correct verdict requires a match to an
+approved answer or an equivalent form of that answer. Other phrasings can
+receive an uncertain result. Classroom accuracy needs separate evaluation
+with independently reviewed pupil responses.
+
+Reproduce the browser weights with Python and scikit-learn 1.9:
+
+    python ml/scripts/train_translation_checker.py
+
+The training labels are in `ml/data/translation-checker-pilot.json`. The daily
+prompts and approved translations are in
+`apps/linguakids_web/src/translation-practice-bank.json`. Vite bundles the
+resulting `translation-checker-model.json`. The training uses original
+development examples.
+
+## Photo vocabulary
+
+Open **Translator** as an educator or while learning in the student workspace.
+**Open camera** shows an adjustable frame. Tap the preview or use the arrow
+keys to move it. Choose **Small frame** or **Large frame**, then select
+**Scan selected area**. The app takes pixels from that area and looks for the
+main object. **Choose photo** accepts JPG, PNG, and WebP up to 12 MB.
+EfficientDet-Lite2 and COCO-SSD detect common objects in the
+browser. The translator gives priority to labels on which the two models agree
+and favors a detected thing over people in the background. Choose another
+label or switch between English and Tagalog.
+
+The bilingual card shows the object names, category, definitions, examples,
+and a suggested practice task for the learner's grade. Listen buttons use the
+app's existing audio settings. Each card marks the name as a suggested match.
+An independent label needs a higher score and must pass the checks for
+conflicting labels on the same image region. If no reliable result remains,
+the app prompts for a clearer picture and keeps typed text.
+
+Bottle, book, and cell-phone detections receive a second check. The detector
+passes the object crop to MobileNet V1 with a logistic regression classifier
+trained on Open Images bottle, book, and phone crops and similar objects such
+as boxes, tablets, and remote controls. The classifier can correct the label.
+It withholds the label when the score is low or a rotated crop gives it
+evidence for a different object.
+
+The verifier was fitted to 274 crops from 271 public images, plus rotated
+copies, and evaluated on 124 distinct crops from the separate Open Images test
+split. It returned 77 object cards and 72 were correct. It returned the
+correct bottle card for 31 of 32 bottle crops. These results describe the
+verifier on this targeted set of cropped objects. The two reported screenshots
+were used for local regression checks.
+In a smaller end-to-end browser check with 30 labeled crops, the app returned
+14 correct first labels, 9 incorrect first labels, and 7 retake prompts. The
+same crops with only the original detector returned 15 correct first labels,
+9 incorrect first labels, and 6 retake prompts. The two screenshot crops
+produced retake prompts with the verifier. The separate verifier results
+above measure crops whose location is already known.
+See the [Open Images dataset](https://storage.googleapis.com/openimages/web/download_v7.html)
+and `public/model-credits.txt` for attribution.
+
+### Whole-scanner evaluation
+
+The scanner was evaluated across the 80 categories of COCO 2017 validation,
+including animals, food, home items, school supplies, and technology. The
+benchmark selects unique photos with at least one visible target object.
+The first 160 images were used to compare configurations. A separate set of
+159 images across all 80 categories was then evaluated in Edge using both
+production bundles. Both detectors use pretrained weights.
+
+| Measure on the 159 separate photos | Previous build | Updated build |
+| --- | ---: | ---: |
+| Cards matching an annotated label and region | 224 / 242 (92.6%) | 216 / 228 (94.7%) |
+| Cards covering the region of an annotated object with a different label | 4 | 0 |
+| Cards without a sufficiently overlapping annotation | 14 | 12 |
+| Selected target objects found | 64 / 159 | 64 / 159 |
+| Photos that prompted a retake | 16 | 20 |
+
+The benchmark requires at least 50% intersection-over-union to confirm an
+annotated match. Results describe this COCO sample. A photo may contain
+additional objects that COCO does not annotate, and the scanner can still
+miss an object or suggest the wrong label on a new photo. One of the two
+original bottle examples showed a bottle card and the other prompted a
+retake. Those photos were used for local regression checks and excluded
+from the dataset.
+
+To download the two COCO subsets and evaluate the current build, run from
+the repository root with Python, Node, and Microsoft Edge installed:
+
+```powershell
+$objectDataset = Join-Path $env:TEMP 'lk-broad-photo'
+python -m pip install Pillow
+python ml/scripts/prepare_object_scanner_benchmark.py $objectDataset
+python ml/scripts/prepare_object_scanner_benchmark.py $objectDataset --reserve
+npm --prefix apps/linguakids_web run build
+$browserTools = Join-Path $env:TEMP 'lk-browser-eval'
+npm install --prefix $browserTools playwright
+$env:PLAYWRIGHT_MODULE = Join-Path $browserTools 'node_modules/playwright'
+node ml/scripts/evaluate_object_scanner.cjs $objectDataset reserve.json apps/linguakids_web/dist
+```
+
+Pass another built `dist` folder as an additional argument to compare it on
+the same images. See the [COCO dataset](https://cocodataset.org/#download) and
+the [EfficientDet-Lite2 model](https://developers.google.com/edge/mediapipe/solutions/vision/object_detector#efficientdet-lite2-model).
+
+### Extended object vocabulary
+
+The broad classifier uses MobileNet image features with a logistic regression
+head trained for 39 categories, including a mixed group of unrelated objects.
+It checks accessory and container detections and can identify additional
+objects from a selected camera area. A new label must agree across the
+original crop and its mirror image. The scanner requires a higher score
+for suggestions that it makes from the entire selected area.
+
+The baseline training set had 1,522 unique photos (1,136 Open Images and 386 LVIS).
+The separate test set has 722 photos. The classifier returned 312 labels for
+those test crops and 293 matched the annotations. The sources include
+school supplies, containers, food, accessories, animals, and electronics.
+The LVIS selection excludes photos from the two COCO browser benchmark
+subsets. [Open Images](https://storage.googleapis.com/openimages/web/download_v7.html)
+and [LVIS](https://www.lvisdataset.org/) provide the annotations.
+
+| Measure on 127 held-out photos using the selected area | Previous build | Updated build |
+| --- | ---: | ---: |
+| Correct first label | 38 | 55 |
+| Wrong first label | 30 | 17 |
+| Retake prompt | 59 | 55 |
+| Non-shoe object labeled as a shoe | 7 | 0 |
+
+On the separate 159-photo COCO regression set the updates preserved the
+216 confirmed matches out of 228 displayed suggestions. The reported jar
+photo now prompts a retake. A correctly labeled jar photo produces the
+English and Filipino vocabulary card. Each scan also clears the previous
+photo's word from the translation form.
+
+To reproduce the broad classifier and browser comparison with Pillow, NumPy,
+and scikit-learn, prepare the COCO manifests above and run:
+
+```powershell
+$wideData = Join-Path $env:TEMP 'lk-wide-photo'
+New-Item -ItemType Directory -Force $wideData | Out-Null
+curl.exe -fL 'https://dl.fbaipublicfiles.com/LVIS/lvis_v1_val.json.zip' -o "$wideData/lvis_v1_val.json.zip"
+Expand-Archive "$wideData/lvis_v1_val.json.zip" -DestinationPath $wideData -Force
+python ml/scripts/prepare_wide_photo_data.py $wideData --lvis "$wideData/lvis_v1_val.json" --exclude-coco "$objectDataset/manifest.json" "$objectDataset/reserve.json" --browser-samples
+node ml/scripts/photo_vocabulary_embeddings.cjs $wideData --wide
+python ml/scripts/train_photo_vocabulary.py $wideData --wide --output apps/linguakids_web/src/wide-object-verifier-model.json
+npm --prefix apps/linguakids_web run build
+node ml/scripts/evaluate_object_scanner.cjs --focused "$wideData/browser" manifest.json apps/linguakids_web/dist
+```
+
+### Bottle, book, and phone verifier setup
+
+To rebuild the verifier dataset and fit the head from the repository root
+with Pillow, NumPy, and scikit-learn installed:
+
+```powershell
+$photoDataset = Join-Path $env:TEMP 'lk-photo-open-images'
+python ml/scripts/prepare_photo_vocabulary_data.py $photoDataset
+node ml/scripts/photo_vocabulary_embeddings.cjs $photoDataset
+python ml/scripts/train_photo_vocabulary.py $photoDataset
+```
+
+The COCO labels and the additional object labels have authored vocabulary in `src/photo-vocabulary.json`
+under the web app. Photos and cards stay in the browser view. The detector
+loads the packaged model from the same app origin on first use, including in
+the local laptop collection. The feature needs no API key or new account.
+Google's Gemini Developer API terms exclude apps directed at people under 18.
+See [Google's Age Requirements](https://ai.google.dev/gemini-api/terms#age-requirements).
+
+From the repository root in PowerShell:
+
+```powershell
+Set-Location apps/linguakids_web
+npm.cmd ci
+npm.cmd test -- src/tools.test.jsx --maxWorkers=1
+npm.cmd run build
+```
+
+Reload the existing local collection URL once the build completes. On a
+deployed site, serve the web app over HTTPS to enable the browser camera.
+
+### Adding Open Images V7 examples with FiftyOne
+
+[FiftyOne](https://github.com/voxel51/fiftyone) downloads a selected set of public images for the scanner development workflow. The annotations and image splits come from [Open Images V7](https://storage.googleapis.com/openimages/web/download_v7.html). A bounding box gives the position and size of a labeled object in the original photo.
+
+The importer uses the existing vocabulary taxonomy and selects bounding boxes for supported objects and the broad “other” group. It excludes image IDs from earlier manifests before sampling. LinguaKids uses the additions from the upstream `validation` split to fit the verifier and reserves additions from the upstream `test` split for evaluation. FiftyOne fetches the selected images by ID. The importer writes RGB crops and a manifest with provenance for the existing MobileNet embedding and logistic regression tools. The browser uses the exported verifier weights. The public photos and the FiftyOne package stay in the development environment.
+
+To extend a previous wide dataset from the repository root, first set `$base` to the workspace that contains its `samples.json` and `embeddings.json`. These files are generated by the existing wide data preparation and embedding scripts.
+
+```powershell
+$base = 'C:\path\to\prepared-wide-photo-data'
+$subset = Join-Path $env:TEMP 'linguakids-open-images-v7-extension'
+$toolsDir = Join-Path $env:TEMP 'linguakids-fiftyone-env'
+python -m venv $toolsDir
+$datasetPython = Join-Path $toolsDir 'Scripts/python.exe'
+& $datasetPython -m pip install 'fiftyone==1.22.1'
+& $datasetPython -m ml.scripts.prepare_fiftyone_photo_data $subset --exclude-manifest (Join-Path $base 'samples.json') --browser-samples
+node ml/scripts/photo_vocabulary_embeddings.cjs $subset --wide
+& $datasetPython -m ml.scripts.train_photo_vocabulary $base --extra $subset --wide --output (Join-Path $subset 'candidate-verifier.json')
+```
+
+The optional `--metadata $base` flag reuses the raw class and bounding-box CSV files from a previous wide data preparation run. Use additional `--exclude-manifest` flags for other datasets already used by the verifier. The optional `--browser-samples` flag exports selected held-out crops for the existing browser benchmark. Compare the candidate and current verifier on the same held-out crops and evaluate the browser workflow before activating candidate weights. The [FiftyOne Open Images V7 documentation](https://docs.voxel51.com/dataset_zoo/datasets/open_images_v7.html) describes class and split selection.
+
+#### Local evaluation of the FiftyOne extension
+
+The extension contributed 265 fitting photos from 28 vocabulary groups and
+246 held-out photos from 34 groups. Its 511 image IDs are disjoint from the
+previous manifests used for this run. The updated verifier combines the
+265 fitting photos with the 1,522 baseline photos. The local dataset and its
+manifest are under `ml/data/raw/open-images-v7-fiftyone`.
+
+| Evaluation and sample | Previous correct / wrong / retake | Updated correct / wrong / retake |
+| --- | ---: | ---: |
+| Browser on 112 focused crops from the new Open Images test split | 43 / 20 / 49 | 47 / 19 / 46 |
+| Browser on the previous 127 focused crops | 55 / 17 / 55 | 56 / 16 / 55 |
+| Verifier alone on all 246 new held-out crops | 108 / 10 / 128 | 118 / 9 / 119 |
+| Verifier alone on the previous 722 held-out crops | 293 / 19 / 410 | 297 / 20 / 405 |
+
+On the separate 159-photo COCO regression set, both browser builds reported
+216 confirmed suggestions out of 228 and found 64 of 159 selected targets.
+The two focused browser tests use cropped photos and record the first label.
+The verifier-only rows evaluate preselected crops and have different
+denominators. The updated weights are in `wide-object-verifier-model.json`.
+
+### Activities of Daily Living object sample
+
+Shahria and Rahman's [Activities of Daily Living Object Dataset](https://doi.org/10.6084/m9.figshare.27263424)
+contains bounding boxes for everyday items, including writing supplies and
+household objects. The authors identify the release as CC BY 4.0 in the
+[dataset paper](https://www.mdpi.com/1424-8220/24/23/7566). The LinguaKids
+sample was retrieved from Figshare file 49886028 using selected ZIP members.
+
+The local sample at `ml/data/raw/adl-object-vocabulary` contains 144 object
+crops across 20 vocabulary groups. The 81 fitting crops come from the
+author's Train directory and the 63 benchmark crops come from Valid.
+The manifest records the archive member, source label, normalized object
+box, upstream partition and image SHA-256 for each crop. Two candidate
+crops were excluded in the exact and near-duplicate checks against the
+existing photo data and the selected sample. The ADL archive assigns new
+image names to examples drawn from multiple upstream datasets. Residual
+cross-dataset overlap is possible.
+
+The work uses the existing crop, embedding and training formats. To compare
+a build on the included browser cases, use the same Playwright setup as the
+scanner benchmark above.
+
+```powershell
+$adl = 'ml/data/raw/adl-object-vocabulary'
+node ml/scripts/evaluate_object_scanner.cjs --focused (Join-Path $adl 'browser') manifest.json apps/linguakids_web/dist
+```
+
+The candidate verifier was fitted on 1,868 photos, including the 81 ADL
+fitting items. The browser test evaluates the first label on the selected
+area. On the 63 ADL crops, the candidate returned 28 correct first labels,
+6 wrong first labels and 29 retake prompts. The previous build returned
+27 correct first labels, 6 wrong first labels and 30 retake prompts on the
+same images. Both builds produced 47 correct, 19 wrong and 46 retakes on
+the 112 Open Images focused cases, and 56 correct, 16 wrong and 55 retakes
+on the older 127 focused cases.
+
+On the separate 159-photo COCO regression set, the verifier update preserved 216 confirmed suggestions out of 228 and 64 of 159 selected targets. The local web build loads the updated verifier weights.

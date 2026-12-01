@@ -1,29 +1,41 @@
 import {beforeEach,expect,it,vi} from 'vitest';
-import {fireEvent,render,screen,waitFor,within} from '@testing-library/react';
-import {TeacherPlacement} from './TeacherPlacement';
+import {fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {TeacherEnglishAssessment} from './TeacherEnglishAssessment';
 import {normalizeMissionBands,addMission} from './mission-difficulty';
 import {learnerProgress} from './teacher-progress';
-const fixture=vi.hoisted(()=>({repository:{rpc:vi.fn()},data:{records:[]},refresh:vi.fn(),progressRefresh:vi.fn()}));
+const fixture=vi.hoisted(()=>({repository:{rpc:vi.fn()},data:{records:[]},refresh:vi.fn()}));
 vi.mock('../context',()=>({useApp:()=>fixture}));
-vi.mock('./TeacherProgressContext',()=>({useTeacherProgress:()=>({refresh:fixture.progressRefresh})}));
 const child={id:'synthetic-child',grade_level:1};
-const path=()=>({revision:7,stages:Array.from({length:6},(_,index)=>({id:`mission-${index+1}`,title:`Mission ${index+1}`,difficulty:['beginner','intermediate','advanced'][Math.floor(index/2)],steps:[]}))});
-beforeEach(()=>{vi.clearAllMocks();fixture.data.records=[];fixture.repository.rpc.mockImplementation(async name=>name==='educator_adventure'?path():name==='educator_placement'?{placement:null,has_started:false,adventure:{placement:null}}:{});});
-it('does not substitute Mother Tongue data for English placement',async()=>{
- fixture.data.records=[{kind:'reading_assessment',data:{child_id:child.id,language:'fil'}}];render(<TeacherPlacement child={child}/>);
- expect(await screen.findByText('Awaiting the separate English assessment. Mother Tongue results do not set English placement.')).toBeTruthy();
- expect(screen.queryByRole('button',{name:'Confirm starting mission'})).toBeNull();
+beforeEach(()=>{vi.clearAllMocks();fixture.data.records=[];fixture.repository.rpc.mockResolvedValue('assessment-1');});
+
+it('keeps English assessment history separate from placement and Mother Tongue',()=>{
+  fixture.data.records=[{kind:'reading_assessment',data:{child_id:child.id,language:'fil'}}];
+  render(<TeacherEnglishAssessment child={child}/>);
+  expect(screen.getByText('No English assessment recorded yet.')).toBeTruthy();
+  expect(screen.getByText('Record English reading observations here. Each new learner begins with the tutorial.')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Confirm starting mission'})).toBeNull();
+  expect(fixture.repository.rpc).not.toHaveBeenCalled();
 });
-it('requires an explicit teacher decision using English evidence and the current mission revision',async()=>{
- fixture.data.records=[{id:'evidence-1',created_at:'2026-01-01',kind:'english_assessment',data:{child_id:child.id,assessment_date:'2026-01-01',source_title:'Synthetic English source',reading_profile:'Developing Reader',recommended_difficulty:'intermediate'}}];
- render(<TeacherPlacement child={child}/>);
- const select=await screen.findByLabelText('Teacher-approved starting mission');
- await waitFor(()=>expect(select.value).toBe('mission-3'));
- fireEvent.change(screen.getByLabelText('Teacher placement reason'),{target:{value:'Teacher reviewed the synthetic English evidence.'}});
- fireEvent.click(screen.getByLabelText('I reviewed the English assessment and confirm this starting mission.'));
- fireEvent.submit(screen.getByRole('button',{name:'Confirm starting mission'}).closest('form'));
- await waitFor(()=>expect(fixture.repository.rpc).toHaveBeenCalledWith('confirm_adventure_placement',{p_child_id:child.id,p_evidence_id:'evidence-1',p_stage_id:'mission-3',p_revision:7,p_reason:'Teacher reviewed the synthetic English evidence.'}));
- await waitFor(()=>expect(fixture.progressRefresh).toHaveBeenCalledTimes(1));
+
+it('records teacher English evidence without requesting a starting mission',async()=>{
+  render(<TeacherEnglishAssessment child={child}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Record English assessment'}));
+  fireEvent.change(screen.getByLabelText('English assessment source'),{target:{value:'Teacher assessment form'}});
+  fireEvent.change(screen.getByLabelText('Assessment date'),{target:{value:'2026-01-01'}});
+  fireEvent.change(screen.getByLabelText('Source reading category'),{target:{value:'Developing Reader'}});
+  fireEvent.submit(screen.getByRole('button',{name:'Save English assessment'}).closest('form'));
+  await waitFor(()=>expect(fixture.repository.rpc).toHaveBeenCalledWith('save_english_assessment',{
+    p_child_id:child.id,p_data:expect.objectContaining({language:'en',source_title:'Teacher assessment form',reading_profile:'Developing Reader'}),
+  }));
+  expect(await screen.findByText('English assessment saved in the learner record.')).toBeTruthy();
+  expect(fixture.repository.rpc).toHaveBeenCalledTimes(1);
+});
+
+it('labels tutorial readiness without counting it in academic progress',()=>{
+  const learner={adventure:{tutorial_status:'required',current_step_id:'lesson',stages:[{id:'first',status:'active',steps:[{id:'lesson',status:'current'}]}]}};
+  expect(learnerProgress(learner)).toMatchObject({state:'not-started',label:'Tutorial to do',completed:0,total:1,current:null});
+  learner.adventure.tutorial_status='complete';
+  expect(learnerProgress(learner)).toMatchObject({state:'not-started',label:'Ready to start',completed:0,total:1,current:{id:'lesson'}});
 });
 it('normalizes legacy groups and inserts an empty draft without changing existing mission IDs',()=>{
  const normalized=normalizeMissionBands({revision:1,stages:Array.from({length:5},(_,i)=>({id:`old-${i}`,steps:[]}))});

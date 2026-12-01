@@ -1,6 +1,9 @@
 import { uiText, useUiLanguage } from "./i18n";
 import { useEffect, useRef, useState } from 'react';
+import { ListenButton } from './listen-button';
 import { Button, Icon } from './ui';
+import { WordGameFeedback } from './word-game-feedback';
+import { missionArt, WordPicture } from './adventure/mission-art';
 
 export const wordLetters = (word) => Array.from(String(word || '').normalize('NFC').toLocaleUpperCase('en')).filter(letter => /\p{L}/u.test(letter));
 export function supportsWordGarden(pairs) {
@@ -26,6 +29,12 @@ export function WordGarden({ pairs, answers, onSolve }) {
     onNext={() => setRound(pairs.findIndex(item => answers[item.en] !== item.fil))} />;
 }
 
+function gardenTiles(word) {
+  const tiles = shuffledLetters(word);
+  const extra = Array.from('MCAPB').find(letter => !tiles.includes(letter));
+  if (extra) tiles.splice(Math.floor(Math.random()*(tiles.length+1)),0,extra);
+  return tiles;
+}
 function WordRound({ pair, round, pairs, answers, onSolve, onNext }) {
   useUiLanguage();
   const gameRef = useRef(null);
@@ -36,28 +45,27 @@ function WordRound({ pair, round, pairs, answers, onSolve, onNext }) {
       if (dialog) dialog.scrollTop = 0;
     }
   }, [round]);
-  const [letters, setLetters] = useState(() => shuffledLetters(pair.en));
+  const [letters, setLetters] = useState(() => gardenTiles(pair.en));
   const [selected, setSelected] = useState([]);
-  const [feedback, setFeedback] = useState('');
+  const [needsRetry, setNeedsRetry] = useState(false);
   const target = wordLetters(pair.en);
   const solved = answers[pair.en] === pair.fil;
   const found = pairs.filter(item => answers[item.en] === item.fil).length;
   function choose(index) {
     if (solved) return;
-    setSelected(previous => previous.includes(index) ? previous : [...previous, index]);
-    setFeedback('');
+    setSelected(previous => previous.length >= target.length || previous.includes(index) ? previous : [...previous, index]);
+    setNeedsRetry(false);
   }
   function check() {
     if (solved || !selected.length) return;
     if (selected.map(index => letters[index]).join('') === target.join('')) {
       onSolve(pair);
-      setFeedback(`Well done! ${pair.en} means ${pair.fil}.`);
-    } else setFeedback('Not quite. Undo a letter or clear your word and try again.');
+    } else setNeedsRetry(true);
   }
   function keyboard(event) {
     if (event.ctrlKey || event.altKey || event.metaKey || event.repeat || solved) return;
     if (event.key === 'Backspace') {
-      event.preventDefault(); setSelected(previous => previous.slice(0, -1)); setFeedback('');
+      event.preventDefault(); setSelected(previous => previous.slice(0, -1)); setNeedsRetry(false);
     } else if (event.key === 'Escape') {
       // Escape belongs to the dialog, so it remains available to close the game.
     } else if (event.key.length === 1 && /\p{L}/u.test(event.key)) {
@@ -75,30 +83,48 @@ function WordRound({ pair, round, pairs, answers, onSolve, onNext }) {
     </header>
     <progress aria-label={uiText("Words found")} max={pairs.length} value={found} />
     <div className="garden-layout">
+      <div className="day-garden-clue">
+        <div className="mission-garden-picture">
+          <img className="day-plant" src={missionArt('garden')} alt="" width={600} height={400}
+            style={{transform:'scale('+(.9+.1*found/pairs.length)+')'}}/>
+          <WordPicture word={pair.en}/>
+        </div>
+        <div className="mission-garden-word">
+          <strong lang="fil">{pair.fil}</strong>
+          <ListenButton text={pair.en} language="en">{uiText('Listen')}</ListenButton>
+        </div>
+      </div>
       <div className="garden-board">
         <p className="garden-clue">{uiText("Filipino clue ")}<strong>{pair.fil}</strong></p>
         <p className="garden-instructions">{uiText("Tap letters in order, or type the English word.")}</p>
-        <div className="garden-slots" aria-label={uiText("Your word: {0}", [selected.map(index => letters[index]).join('') || 'empty'])}>
+        <div onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const tile=e.dataTransfer.getData("application/x-garden-tile");if(/^\d+$/.test(tile)&&Number(tile)<letters.length)choose(Number(tile));}} className="garden-slots" aria-label={uiText("Your word: {0}", [selected.map(index => letters[index]).join('') || 'empty'])}>
           {target.map((_, index) => <span key={index} className={solved ? 'solved' : ''} aria-hidden="true">{letters[selected[index]] || ''}</span>)}
         </div>
         <div className={`garden-letters ${letters.length > 8 ? 'garden-letter-grid' : ''}`} role="group" aria-label={uiText("Shuffled letters")}>
           {letters.map((letter, index) => {
             const angle = 2 * Math.PI * index / letters.length - Math.PI / 2;
-            return <button type="button" key={index} className="garden-letter"
+            return <button type="button" key={index} className="garden-letter" draggable={!solved&&!selected.includes(index)} onDragStart={e=>e.dataTransfer.setData("application/x-garden-tile",String(index))}
               style={{'--x': `${50 + 34 * Math.cos(angle)}%`, '--y': `${50 + 34 * Math.sin(angle)}%`}}
               aria-label={uiText("Letter {0}, tile {1}", [letter, index + 1])} aria-pressed={selected.includes(index)}
               disabled={solved || selected.includes(index)} onClick={() => choose(index)}>{letter}</button>;
           })}
           {letters.length <= 8 && <Icon name="spark" size={30} />}
         </div>
-        <div className="garden-tools">
-          <Button variant="ghost" disabled={solved || !selected.length} onClick={() => {setSelected(selected.slice(0,-1));setFeedback('');}}>{uiText("Undo")}</Button>
-          <Button variant="ghost" disabled={solved || !selected.length} onClick={() => {setSelected([]);setFeedback('');}}>{uiText("Clear")}</Button>
-          <Button variant="ghost" icon="refresh" disabled={solved} onClick={() => {setLetters(shuffledLetters(pair.en));setSelected([]);setFeedback('');}}>{uiText("Shuffle")}</Button>
+        <div className="garden-actions">
+          {solved ? (found < pairs.length ? <Button className="garden-check" icon="arrow" onClick={onNext}>{uiText("Next word")}</Button> : <p className="garden-done">{uiText("Every word found! Finish below to save your activity.")}</p>) :
+            <Button className="garden-check" disabled={selected.length !== target.length} onClick={check}>{uiText("Check word")}</Button>}
+          <div className="garden-tools">
+            <Button variant="ghost" disabled={solved || !selected.length} onClick={() => {setSelected(selected.slice(0,-1));setNeedsRetry(false);}}>{uiText("Undo")}</Button>
+            <Button variant="ghost" disabled={solved || !selected.length} onClick={() => {setSelected([]);setNeedsRetry(false);}}>{uiText("Clear")}</Button>
+            <Button variant="ghost" icon="refresh" disabled={solved} onClick={() => {setLetters(gardenTiles(pair.en));setSelected([]);setNeedsRetry(false);}}>{uiText("Shuffle")}</Button>
+          </div>
         </div>
-        <p className="garden-feedback" role="status">{feedback || (solved ? uiText("You found {0}!", [pair.en]) : uiText("{0} letters · Word {1} of {2}", [target.length, round + 1, pairs.length]))}</p>
-        {solved ? (found < pairs.length ? <Button className="garden-check" icon="arrow" onClick={onNext}>{uiText("Next word")}</Button> : <p className="garden-done">{uiText("Every word found! Finish below to save your activity.")}</p>) :
-          <Button className="garden-check" disabled={selected.length !== target.length} onClick={check}>{uiText("Check word")}</Button>}
+        <WordGameFeedback kind={solved ? 'correct' : needsRetry ? 'retry' : undefined} round={round}>
+          {solved ? uiText("Well done! {0} means {1}.", [pair.en, pair.fil])
+            : needsRetry ? uiText("Not quite. Undo a letter or clear your word and try again.")
+            : uiText("{0} letters · Word {1} of {2}", [target.length, round + 1, pairs.length])}
+        </WordGameFeedback>
+
       </div>
       <aside className="garden-found" aria-label={uiText("Word discoveries")}>
         <h3>{uiText("Your discoveries")}</h3><p>{uiText("One word at a time. Watch your garden grow.")}</p>

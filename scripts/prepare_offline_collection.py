@@ -26,7 +26,7 @@ def prepare(root,target,credentials,admin_credentials):
             for material in state['materials']:
                 for question in material.get('body',{}).get('questions',[]):question.pop('correct_option_id',None)
             state['educators']=[];state['models']=[];state['active_model']=None
-            adventure={'paths':{},'progress':{},'checks':{},'placements':{},'started':{}}
+            adventure={'paths':{},'progress':{},'checks':{},'placements':{},'started':{},'tutorials':{},'tutorial_legacy_starts':{}}
             for grade in profile['grade_levels']:
                 path=client.post(auth+'/rest/v1/rpc/educator_adventure',headers=teacher,json={'p_grade':grade}).raise_for_status().json()
                 adventure['paths'][str(grade)]=path
@@ -35,7 +35,10 @@ def prepare(root,target,credentials,admin_credentials):
                     cid=learner['child_id'];adventure['progress'][cid]={step['id']:{'passed':step['status']=='completed','status':step['status'] if step['status'] not in ('locked','not-assigned') else 'current','teacher_approved':step.get('teacher_approved',False)} for stage in learner['adventure']['stages'] for step in stage['steps']}
                     status=client.post(auth+'/rest/v1/rpc/educator_placement',headers=teacher,json={'p_child_id':cid}).raise_for_status().json()
                     adventure['started'][cid]=bool(status['has_started'])
-                    if status.get('placement'):adventure['placements'][cid]=status['placement']
+                    if status.get('placement') and learner['adventure'].get('legacy_start_preserved',True):
+                        adventure['placements'][cid]=status['placement']
+                        adventure['tutorial_legacy_starts'][cid]=True
+                    if learner['adventure'].get('tutorial_status')=='complete':adventure['tutorials'][cid]=True
             state['adventure']=adventure
             Store(database).initialize(profile,account['password'],state,keys)
         finally:
@@ -49,6 +52,8 @@ def prepare(root,target,credentials,admin_credentials):
     shutil.copyfile(Path(__file__).with_name('reading_assessments.py'),target/'reading_assessments.py')
     shutil.copyfile(Path(__file__).with_name('mission_placement.py'),target/'mission_placement.py')
     shutil.copyfile(Path(__file__).with_name('mission_rewards.py'),target/'mission_rewards.py')
+    for name in ('language_check.py', 'translation_vocabulary.json'):
+        shutil.copyfile(root / 'services/api/app' / name, target / name)
     for name in ['Open Offline Collection.ps1','Open Offline Collection.cmd','Export Collection Backup.cmd']:
         source=Path(__file__).with_name(name)
         if source.exists():shutil.copyfile(source,target/name)

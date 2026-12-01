@@ -186,3 +186,20 @@ def test_reading_voice_failure_never_enters_the_local_voice_path(monkeypatch, tm
         asyncio.run(speech.speech_audio('Mabuting kaibigan', 'fil', settings, natural=True))
     assert info.value.status_code == 503
     assert 'try Listen again' in info.value.detail
+
+
+def test_upstream_throttle_remains_429_at_public_speech_route(monkeypatch):
+    from fastapi import HTTPException
+    from app import ai_routes
+
+    async def busy(*args, **kwargs):
+        response = httpx.Response(429, request=httpx.Request('POST', 'http://inference.test'))
+        response.raise_for_status()
+
+    monkeypatch.setattr(ai_routes, 'speech_audio', busy)
+    settings = Settings(inference_shared_secret='fixture-private-key')
+    payload = ai_routes.SpeakRequest(text='Sample phrase', language='en')
+    with pytest.raises(HTTPException) as info:
+        asyncio.run(ai_routes.speak(payload, None, settings))
+    assert info.value.status_code == 429
+    assert info.value.headers == {'Retry-After': '3'}

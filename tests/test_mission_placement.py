@@ -29,25 +29,64 @@ def test_english_evidence_cannot_use_mother_tongue_or_client_recommendation():
  with pytest.raises(ValueError):validate_english_assessment({**evidence(),'language':'fil'})
  with pytest.raises(ValueError):validate_english_assessment({**evidence(),'recommended_difficulty':'advanced'})
 
-def test_placement_survives_restart_and_backup_without_fake_credit(tmp_path):
- store,adult=install(tmp_path);source=store.rpc('save_english_assessment',{'p_child_id':'child','p_data':evidence()},adult)
- assert store.rpc('save_english_assessment',{'p_child_id':'child','p_data':evidence()},adult)==source
- result=store.rpc('confirm_adventure_placement',{'p_child_id':'child','p_evidence_id':source,'p_stage_id':'mission-3','p_revision':2,'p_reason':'Teacher observed and confirmed this English starting point.'},adult)
- assert result['stages'][0]['status']=='not-assigned' and result['stages'][0]['completed']==0
- assert result['current_step_id']=='lesson-2:1:read' and store.snapshot()['attempts']==[]
+
+@pytest.mark.parametrize('observation', [
+ {'passage':'Form A','words_attempted':24,'miscues':25,'seconds':20},
+ {'passage':'Form A','words_attempted':24,'seconds':20},
+ {'passage':'Form A','comprehension_correct':True,'comprehension_total':5},
+ {'passage':'Form A','comprehension_correct':6,'comprehension_total':5},
+ {'passage':'Form A','comprehension_correct':0,'comprehension_total':0},
+ {'passage':'Form A','accuracy':100},
+])
+def test_rejects_incomplete_or_inconsistent_observed_reading_counts(observation):
+ with pytest.raises(ValueError):validate_english_assessment({**evidence(),'observation':observation})
+
+
+def test_teacher_counts_survive_export_without_assigning_mission_credit(tmp_path):
+ store,adult=install(tmp_path)
+ observed={'passage':'  Form A  ','words_attempted':40,'miscues':4,'seconds':60,
+           'comprehension_correct':0,'comprehension_total':5}
+ body={**evidence(),'observation':observed}
+ record=store.rpc('save_english_assessment',{'p_child_id':'child','p_data':body},adult)
+ assert store.rpc('save_english_assessment',{'p_child_id':'child','p_data':body},adult)==record
+ result=Store(store.path).snapshot()
+ assert result['records'][0]['data']['observation']=={**observed,'passage':'Form A'}
+ assert result['records'][0]['data']['recommended_difficulty']=='intermediate'
+ assert result['attempts']==[] and result['adventure'].get('placements',{})=={}
+ raw,_=store.export()
+ with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+  record=json.loads(archive.read('collection.json'))['classroom_records'][0]
+  assert record['data']['observation']['comprehension_correct']==0
+
+def test_tutorial_is_required_and_persists_without_academic_credit(tmp_path):
+ store,adult=install(tmp_path)
+ source=store.rpc('save_english_assessment',{'p_child_id':'child','p_data':evidence()},adult)
+ with pytest.raises(CollectionError,match='tutorial'):
+  store.rpc('confirm_adventure_placement',{'p_child_id':'child','p_evidence_id':source,'p_stage_id':'mission-3','p_revision':2,'p_reason':'Prior placement is retired.'},adult)
+ with store.connect() as db:
+  state=store.snapshot()
+  state['adventure']['placements']={'child':{'approved_stage_id':'mission-3','selected_stage_id':'mission-3','path_revision':2}}
+  db.execute('update state set value=? where id=1',(json.dumps(state),))
  child=store.rpc('open_child_session',{'p_child_id':'child'},adult)['token']
- chosen=store.student_rpc('student_choose_adventure_start',{'p_token':child,'p_stage_id':'mission-1','p_revision':2})
- assert chosen['current_step_id']=='lesson-0:1:read'
- with pytest.raises(CollectionError):store.student_rpc('student_choose_adventure_start',{'p_token':child,'p_stage_id':'mission-4','p_revision':2})
- store.student_rpc('student_adventure_complete',{'p_token':child,'p_step_id':'lesson-0:1:read','p_revision':2,'p_submission_id':str(uuid.uuid4()),'p_answers':{}})
- adult,_=store.login('owner@fixture.invalid','Synthetic password 1!')
- edited=store.rpc('educator_adventure',{'p_grade':1},adult);edited['stages'][0]['id']='replacement-id'
- with pytest.raises(CollectionError,match='Keep the starting mission IDs'):
-  store.rpc('save_adventure',{'p_grade':1,'p_revision':2,'p_stages':edited['stages']},adult)
- with pytest.raises(CollectionError):store.student_rpc('student_choose_adventure_start',{'p_token':child,'p_stage_id':'mission-3','p_revision':2})
- reopened=Store(store.path);assert reopened.snapshot()['adventure']['placements']['child']['selected_stage_id']=='mission-1'
+ lesson={'p_token':child,'p_step_id':'lesson-0:1:read','p_revision':2,'p_submission_id':str(uuid.uuid4()),'p_answers':{}}
+ before=store.student_rpc('student_adventure_state',{'p_token':child})
+ assert before['adventure']['tutorial_status']=='required' and before['adventure']['current_step_id']==lesson['p_step_id']
+ with pytest.raises(CollectionError,match='tutorial'):
+  store.student_rpc('student_adventure_complete',lesson)
+ with pytest.raises(CollectionError,match='tutorial'):
+  store.student_rpc('student_choose_adventure_start',{'p_token':child,'p_stage_id':'mission-4','p_revision':2})
+ with pytest.raises(CollectionError):
+  store.student_rpc('student_complete_tutorial',{'p_token':'invalid'})
+ first=store.student_rpc('student_complete_tutorial',{'p_token':child})
+ assert store.student_rpc('student_complete_tutorial',{'p_token':child})==first
+ reopened=Store(store.path)
+ assert reopened.student_rpc('student_adventure_state',{'p_token':child})['adventure']['tutorial_status']=='complete'
+ assert reopened.snapshot()['attempts']==[]
+ assert first['current_step_id']=='lesson-0:1:read'
+ assert not reopened.student_rpc('student_adventure_complete',lesson)['adventure']['legacy_start_preserved']
  raw,_=reopened.export()
- with zipfile.ZipFile(io.BytesIO(raw)) as z:assert json.loads(z.read('collection.json'))['adventure']['placements']['child']['approved_stage_id']=='mission-3'
+ with zipfile.ZipFile(io.BytesIO(raw)) as z:
+  assert json.loads(z.read('collection.json'))['adventure']['tutorials']=={'child':True}
 
 def test_difficulty_order_and_stable_ids_are_enforced(tmp_path):
  store,adult=install(tmp_path);path=store.rpc('educator_adventure',{'p_grade':1},adult)
@@ -58,9 +97,14 @@ def test_difficulty_order_and_stable_ids_are_enforced(tmp_path):
 def test_cloud_started_flag_survives_preparation_without_local_attempt_metadata(tmp_path):
  store,adult=install(tmp_path)
  with store.connect() as db:
-  state=store.snapshot();state['adventure']['started']={'child':True};db.execute('update state set value=? where id=1',(json.dumps(state),))
+  state=store.snapshot();state['adventure']['started']={'child':True}
+  state['adventure']['placements']={'child':{'approved_stage_id':'mission-3','selected_stage_id':'mission-3','path_revision':1}}
+  db.execute('update state set value=? where id=1',(json.dumps(state),))
  status=store.rpc('educator_placement',{'p_child_id':'child'},adult)
  assert status['has_started'] is True and store.snapshot()['attempts']==[]
- source=store.rpc('save_english_assessment',{'p_child_id':'child','p_data':evidence()},adult)
- with pytest.raises(CollectionError,match='already started'):
-  store.rpc('confirm_adventure_placement',{'p_child_id':'child','p_evidence_id':source,'p_stage_id':'mission-3','p_revision':2,'p_reason':'Must not skip work already started online.'},adult)
+ assert status['adventure']['tutorial_status']=='optional'
+ assert status['adventure']['current_step_id']=='lesson-2:1:read'
+ child=store.rpc('open_child_session',{'p_child_id':'child'},adult)['token']
+ visited=store.student_rpc('student_complete_tutorial',{'p_token':child})
+ assert visited['tutorial_status']=='complete' and visited['legacy_start_preserved']
+ assert visited['stages'][0]['status']=='not-assigned' and visited['current_step_id']=='lesson-2:1:read'

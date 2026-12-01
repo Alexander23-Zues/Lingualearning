@@ -58,4 +58,6 @@ jobs:
         working-directory: apps/linguakids_web
       - run: npm exec -- tsc -p tsconfig.adventure.json --noEmit
         working-directory: apps/linguakids_web
+      - run: npm run build
+        working-directory: apps/linguakids_web
       - run: python scripts/build_react.py --preview

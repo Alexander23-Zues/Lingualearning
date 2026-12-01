@@ -23,7 +23,7 @@ begin
  for v_i in 1..2 loop
   v_lesson:=public.save_learning_material(null,jsonb_build_object('kind','lesson','title','Synthetic lesson '||v_i,'grade_level',1,'status','classroom','body','{"english":"The bird is blue.","filipino":"Asul ang ibon."}'::jsonb));
   v_game:=public.save_learning_material(null,jsonb_build_object('kind','game','title','Synthetic game '||v_i,'grade_level',1,'status','classroom','body','{"pairs":[{"en":"bird","fil":"ibon"}]}'::jsonb));
-  v_story:=public.save_learning_material(null,jsonb_build_object('kind','story','title','Synthetic story '||v_i,'grade_level',1,'status','classroom','body','{"pages":[{"english":"The small bird is blue.","filipino":"Asul ang maliit na ibon."}]}'::jsonb));
+  v_story:=public.save_learning_material(null,jsonb_build_object('kind','story','title','Synthetic story '||v_i,'grade_level',1,'status','classroom','body','{"pages":[{"english":"The small bird is blue.","filipino":"Asul ang maliit na ibon."},{"english":"The bird has a home.","filipino":"May tahanan ang ibon."},{"english":"The bird rests there.","filipino":"Doon nagpapahinga ang ibon."}]}'::jsonb));
   v_questions:='[]';
   for v_j in 1..5 loop
    v_question:=gen_random_uuid();v_a:=gen_random_uuid();v_b:=gen_random_uuid();
@@ -46,11 +46,12 @@ begin
  v_denied:=false;
  begin perform public.adventure_record_reading(v_token,v_materials[3]::text||':1:read',0,0,'{"speech_detected":true}');exception when insufficient_privilege then v_denied:=true;end;
  if not v_denied then raise exception 'Client could write trusted reading evidence';end if;
+ perform public.student_complete_tutorial(v_token);
  v_result:=public.student_adventure_complete(v_token,v_materials[1]::text||':1:read',(v_definition->>'revision')::int,gen_random_uuid(),'{}');
  v_result:=public.student_adventure_complete(v_token,v_materials[2]::text||':1:matching',(v_definition->>'revision')::int,gen_random_uuid(),'{"bird":"ibon"}');
  v_denied:=false;
  begin perform public.student_adventure_complete(v_token,v_materials[3]::text||':1:read',(v_definition->>'revision')::int,v_story_submission,'{}');exception when raise_exception then v_denied:=true;end;
- if not v_denied then raise exception 'Story completed before reading review';end if;
+ if not v_denied then raise exception 'Story completed without a page receipt';end if;
  execute 'set local role service_role';
  -- Optional Python-generated cases verify evaluator/SQL agreement. Each inner
  -- transaction rolls back its temporary evidence, including a successful pass.
@@ -58,7 +59,7 @@ begin
   begin
    v_result:=public.adventure_record_reading(v_token,v_materials[3]::text||':1:read',0,0,v_case->'result');
    v_decision:=case when not (v_result->>'recorded')::boolean then 'no_evidence' when (v_result->>'part_passed')::boolean then 'auto_pass' else 'teacher_review' end;
-   if v_decision<>v_case->>'decision' then raise exception 'Reading evaluator differs from SQL for case %',v_case->>'id';end if;
+   if v_decision is distinct from (case when v_case#>>'{result,recognition_status}'='unclear' then 'no_evidence' else v_case->>'decision' end) then raise exception 'Reading evaluator differs from SQL for case %',v_case->>'id';end if;
    raise no_data_found using message='Rollback only this synthetic reading case';
   exception when no_data_found then null;
   end;
@@ -70,17 +71,49 @@ begin
  begin perform public.approve_adventure_reading(v_child,v_materials[3]::text||':1:read','Synthetic observation before any voiced attempt.');exception when raise_exception then v_denied:=true;end;
  if not v_denied then raise exception 'Silence alone enabled teacher approval';end if;
  execute 'set local role service_role';
+ begin
+  perform public.adventure_record_reading(v_token,v_materials[3]::text||':1:read',0,0,'{"recognition_status":"recognized","speech_detected":true,"expected_word_count":5,"matched_words":["the","small","bird","is"],"word_results":[{"word":"The","correct":true},{"word":"small","correct":true},{"word":"bird","correct":true},{"word":"is","correct":true},{"word":"blue","correct":false}]}');
+  execute 'set local role authenticated';
+  v_progress:=public.educator_reading_words(1,'blue');
+  if (v_progress#>>'{rows,0,affected}')::integer is distinct from 1 then raise exception 'A trusted story result did not reach the word report';end if;
+  execute 'set local role service_role';
+  perform public.adventure_record_reading(v_token,v_materials[3]::text||':1:read',1,0,'{"recognition_status":"unclear","speech_detected":true,"expected_word_count":5,"matched_words":[]}');
+  v_result:=public.adventure_record_reading(v_token,v_materials[3]::text||':1:read',0,0,'{"recognition_status":"recognized","speech_detected":true,"expected_word_count":5,"matched_words":["the","small","bird","is","blue"],"extra_words":[],"word_results":[{"word":"The","correct":true},{"word":"small","correct":true},{"word":"bird","correct":true},{"word":"is","correct":true},{"word":"blue","correct":true}]}');
+  if v_result#>>'{adventure,stages,0,steps,2,status}' is distinct from 'current'
+    or (v_result#>>'{adventure,stages,0,steps,2,reading_checked}')::integer is distinct from 1 then
+    raise exception 'An unclear part should be retried without teacher approval';
+  end if;
+  execute 'set local role anon';
+  v_denied:=false;
+  begin perform public.educator_reading_review(v_child,v_materials[3]::text||':1:read');exception when insufficient_privilege then v_denied:=true;end;
+  if not v_denied then raise exception 'Anonymous client read teacher evidence';end if;
+  execute 'set local role service_role';
+  v_result:=public.adventure_record_reading(v_token,v_materials[3]::text||':1:read',1,0,'{"recognition_status":"recognized","speech_detected":true,"expected_word_count":5,"matched_words":["the","bird","has","a","home"],"extra_words":[]}');
+  if v_result#>>'{adventure,stages,0,steps,2,status}' is distinct from 'current' then raise exception 'A corrected reading still requires teacher review';end if;
+  execute 'set local role authenticated';
+  v_progress:=public.educator_adventure_progress(1);
+  if v_progress#>>'{0,adventure,stages,0,steps,2,status}' is distinct from 'current' then raise exception 'The teacher queue still includes the corrected reading';end if;
+  if public.educator_reading_review(v_child,v_materials[3]::text||':1:read')->'parts'<>'[]'::jsonb then
+    raise exception 'A resolved part still appeared in the evidence view';
+  end if;
+  if (public.educator_reading_words(1,'blue')->>'total')::integer<>0 then raise exception 'A correct story retry left the old word flag';end if;
+  execute 'set local role anon';
+  v_denied:=false;
+  begin perform public.student_adventure_complete(v_token,v_materials[3]::text||':1:read',(v_definition->>'revision')::int,v_story_submission,'{}');exception when raise_exception then v_denied:=true;end;
+  if not v_denied then raise exception 'Story completed without visiting every page';end if;
+  raise no_data_found using message='Rollback the review retry cases before testing mission completion';
+ exception when no_data_found then null;
+ end;
  v_result:=public.adventure_record_reading(v_token,v_materials[3]::text||':1:read',0,0,'{"recognition_status":"unclear","speech_detected":true,"expected_word_count":5,"matched_words":["the","bird","blue"],"extra_words":[]}');
- if v_result->'adventure'->'stages'->0->'steps'->2->>'status'<>'needs_review' then raise exception 'Uncertain reading did not reach teacher review';end if;
- execute 'set local role authenticated';
- v_state:=public.approve_adventure_reading(v_child,v_materials[3]::text||':1:read','Teacher observed this synthetic full-story reading.');
- if not (v_state->'stages'->0->'steps'->2->>'teacher_approved')::boolean then raise exception 'Teacher approval was not reflected in the mission';end if;
- execute 'reset role';
- select count(*) into v_count from public.learning_attempts where child_id=v_child;
- if v_count<>2 then raise exception 'Teacher approval invented a learning grade';end if;
+ if v_result->>'reason' is distinct from 'unclear' or (v_result->>'recorded')::boolean then
+   raise exception 'Unclear audio created reading evidence';
+ end if;
+ perform public.adventure_record_reading(v_token,v_materials[3]::text||':1:read',0,0,'{"recognition_status":"recognized","speech_detected":true,"expected_word_count":5,"matched_words":["the","small","bird","is","blue"],"extra_words":[]}');
+ perform public.adventure_record_reading(v_token,v_materials[3]::text||':1:read',1,0,'{"recognition_status":"recognized","speech_detected":true,"expected_word_count":5,"matched_words":["the","bird","has","a","home"],"extra_words":[]}');
+ perform public.adventure_record_reading(v_token,v_materials[3]::text||':1:read',2,0,'{"recognition_status":"recognized","speech_detected":true,"expected_word_count":4,"matched_words":["the","bird","rests","there"],"extra_words":[]}');
  execute 'set local role anon';
- v_result:=public.student_adventure_complete(v_token,v_materials[3]::text||':1:read',(v_definition->>'revision')::int,v_story_submission,'{}');
- v_result:=public.student_adventure_complete(v_token,v_materials[3]::text||':1:read',(v_definition->>'revision')::int,v_story_submission,'{}');
+ v_result:=public.student_adventure_complete(v_token,v_materials[3]::text||':1:read',(v_definition->>'revision')::int,v_story_submission,'{"_visited_pages":[0,1,2]}');
+ v_result:=public.student_adventure_complete(v_token,v_materials[3]::text||':1:read',(v_definition->>'revision')::int,v_story_submission,'{"_visited_pages":[0,1,2]}');
  for v_j in 1..5 loop v_answers:=v_answers||jsonb_build_object(v_question_ids[v_j]::text,case when v_j<=3 then v_correct[v_j] else v_wrong[v_j] end);end loop;
  v_result:=public.student_adventure_complete(v_token,v_materials[4]::text||':1:read',(v_definition->>'revision')::int,gen_random_uuid(),v_answers);
  if (v_result->>'correct_count')::int<>3 or (v_result->>'adventure_passed')::boolean or v_result->'adventure'->'stages'->1->>'status'<>'locked' then raise exception 'A 60 percent quiz unlocked the next mission';end if;
@@ -94,6 +127,6 @@ begin
  execute 'reset role';
  select count(*) into v_count from public.learning_attempts where child_id=v_child;
  if v_count<>5 then raise exception 'Retried saved responses produced duplicate grades';end if;
- raise notice 'PASS: lesson/game -> silent/uncertain reading -> teacher review -> story -> quiz retake -> mission unlock and teacher results; no duplicate attempts';
+ raise notice 'PASS: lesson/game -> silent/uncertain reading -> retry -> story -> quiz retake -> mission unlock and teacher results; no duplicate attempts';
 end $test$;
 rollback;

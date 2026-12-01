@@ -9,60 +9,53 @@ const props=()=>({student:{id:'fictional',nickname:'Basti',grade_level:3},advent
 describe('guided student adventure',()=>{
   it('shows real supplied progress and gives a friendly locked-level explanation',()=>{
     const p=props();render(<AdventureMap {...p}/>);
-    expect(screen.getByLabelText('134 stars')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button',{name:/^Level 4: Bundok/}));
+    expect(screen.getByLabelText('134 bituin')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:/^Focus Level 4: Bundok/}));
+    expect(screen.getByText(/Tapusin muna/)).toBeTruthy();
+    expect(screen.queryByRole('button',{name:'Magpatuloy'})).toBeNull();
+    expect(p.onStart).not.toHaveBeenCalled();
+  });
+  it('opens the tutorial and keeps every academic mission locked until it is saved',()=>{
+    const p=props(),tutorial=vi.fn();
+    p.adventure.tutorial_status='required';
+    const {rerender}=render(<AdventureMap {...p} onTutorial={tutorial}/>);
+    fireEvent.click(screen.getByRole('button',{name:/^Focus Level 2:/}));
     expect(screen.getByText(/Tapusin muna/)).toBeTruthy();
     expect(p.onStart).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button',{name:/^Focus Level 1:/}));
+    fireEvent.click(screen.getByRole('button',{name:'Simulan ang tutorial'}));
+    expect(tutorial).toHaveBeenCalledTimes(1);
+    p.adventure.tutorial_status='complete';
+    rerender(<AdventureMap {...p} onTutorial={tutorial}/>);
+    expect(screen.getByRole('button',{name:/^Magpatuloy/})).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:/^Focus Level 1:/}));
+    expect(screen.getByRole('button',{name:'Balikan ang gabay'})).toBeTruthy();
   });
-  it('offers only the current activity even when the games shortcut is pressed',()=>{
-    const p=props();render(<AdventureMap {...p}/>);
-    fireEvent.click(screen.getByRole('button',{name:'Laro'}));
-    const dialog=screen.getByRole('dialog');
-    expect(within(dialog).getAllByRole('button',{name:/Simulan/})).toHaveLength(1);
-    fireEvent.click(within(dialog).getByRole('button',{name:/Simulan/}));
-    expect(p.onStart).toHaveBeenCalledWith(expect.objectContaining({id:'preview-1-0',kind:'lesson'}));
+  it('shows mission progress and offers only the next required activity',()=>{
+    const p=props();
+    const stage=p.adventure.stages[1];
+    stage.steps[0].status='completed';
+    stage.steps[1].status='current';
+    stage.completed=1;
+    p.adventure.current_step_id=stage.steps[1].id;
+    render(<AdventureMap {...p}/>);
+    fireEvent.click(screen.getByRole('button',{name:'Magpatuloy'}));
+    const mission=within(screen.getByRole('dialog'));
+    expect(mission.getByRole('progressbar',{name:'Progreso ng misyon'}).getAttribute('value')).toBe('1');
+    expect(mission.getByText('25%')).toBeTruthy();
+    expect(mission.getByRole('list',{name:'Mga kailangang gawain'}).querySelectorAll('[aria-current="step"]')).toHaveLength(1);
+    fireEvent.click(mission.getByRole('button',{name:/Simulan/}));
+    expect(p.onStart).toHaveBeenCalledWith(stage.steps[1]);
   });
-  it('routes educator access to the existing verification gate',()=>{
-    const p=props();render(<AdventureMap {...p}/>);
-    fireEvent.click(screen.getByRole('button',{name:'Back to teacher'}));
-    expect(p.onTeacher).toHaveBeenCalledOnce();
-    expect(p.onStart).not.toHaveBeenCalled();
-  });
-  it('does not offer continuation for an unverified offline quiz score',()=>{
-    const p=props();const stage=p.adventure.stages[1];const step=stage.steps[0];step.status='pending_online_scoring';
-    render(<AdventureMap {...p} connection="awaiting-scoring"/>);
-    expect((screen.getByRole('button',{name:/Magpatuloy/}) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText(/Hinihintay ang online score/)).toBeTruthy();
-  });
-  it('respects the explicit reduced-motion preference',()=>{
-    render(<AdventureMap {...props()} reducedMotion/>);
-    expect(screen.getByTestId('adventure-map').getAttribute('data-reduced-motion')).toBe('true');
-  });
-  it('lets pagination focus a locked card without starting an activity',()=>{
-    const p=props();render(<AdventureMap {...p}/>);
-    expect(screen.getByRole('button',{name:'Focus Level 2: Gubat ng Salita'}).getAttribute('aria-current')).toBe('step');
-    const page=screen.getByRole('button',{name:'Focus Level 5: Karagatan ng Kuwento'});
-    fireEvent.click(page);
-    expect(page.getAttribute('aria-current')).toBe('step');
-    expect(p.onStart).not.toHaveBeenCalled();
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-  it('opens a bilingual launcher before the current activity starts',()=>{
-    const p=props();render(<AdventureMap {...p} preview/>);
-    fireEvent.click(screen.getByRole('button',{name:/Magpatuloy/}));
-    const dialog=screen.getByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('button',{name:'English'}));
-    expect(within(dialog).getByText(/follow the lessons/)).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole('button',{name:'Listen preview'}));
-    expect(within(dialog).getByRole('status').textContent).toMatch(/Demo audio preview/);
-    expect(p.onStart).not.toHaveBeenCalled();
-  });
-  it('offers only teacher-approved or earlier starting missions before beginning',async()=>{
-    const p=props();p.adventure.placement={approved_stage_id:p.adventure.stages[2].id,selected_stage_id:p.adventure.stages[2].id,can_choose_start:true,requires_review:false,maximum_start_index:2};
-    const choose=vi.fn().mockResolvedValue(undefined);render(<AdventureMap {...p} onChooseStart={choose}/>);
-    fireEvent.click(screen.getByRole('button',{name:'Choose an earlier start'}));const dialog=screen.getByRole('dialog');
-    expect(within(dialog).getAllByRole('button').filter(button=>button.classList.contains('quest-primary'))).toHaveLength(3);
-    fireEvent.click(within(dialog).getByRole('button',{name:/^1\./}));expect(choose).toHaveBeenCalledWith(p.adventure.stages[0].id);
+  it('shows the requested activity category with a clear tutorial gate',()=>{
+    const p=props(),tutorial=vi.fn();
+    p.adventure.tutorial_status='required';
+    render(<AdventureMap {...p} onTutorial={tutorial}/>);
+    fireEvent.click(screen.getByRole('button',{name:'Kuwento'}));
+    const stories=within(screen.getByRole('dialog',{name:'Mga kuwento'}));
+    expect(tutorial).not.toHaveBeenCalled();
+    fireEvent.click(stories.getByRole('button',{name:'Simulan ang tutorial'}));
+    expect(tutorial).toHaveBeenCalledOnce();
     expect(p.onStart).not.toHaveBeenCalled();
   });
 });

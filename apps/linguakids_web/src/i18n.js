@@ -5,8 +5,18 @@ import teacherFilipino from './locales/teacher-fil.json';
 let language = "en";
 const listeners = new Set();
 
+let educatorLanguage = "en";
+let learnerLanguage = null;
 export function setUiLanguage(value) {
-  const next = value === "fil" ? "fil" : "en";
+  educatorLanguage = value === "fil" ? "fil" : "en";
+  applyLanguage();
+}
+export function setStudentUiLanguage(value) {
+  learnerLanguage = value;
+  applyLanguage();
+}
+function applyLanguage() {
+  const next = learnerLanguage || educatorLanguage;
   document.documentElement.lang = next;
   if (language === next) return;
   language = next;

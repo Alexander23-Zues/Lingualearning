@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { readBundledAudio, readStoredAudio, storeAudio } from "./audio-cache";
 
 let transport;
@@ -9,24 +9,12 @@ let controller;
 let finishPlayback;
 const cache = new Map();
 const pending = new Map();
-const preparationErrors = new Map();
 let scope;
 let configuration = 0;
 let preparationController = new AbortController();
-const preparationQueue = [];
-let activePreparations = 0;
-
-function drainPreparations() {
-  while (activePreparations < 2 && preparationQueue.length) {
-    const job = preparationQueue.shift();
-    if (job.signal.aborted) continue;
-    activePreparations++;
-    job.run().catch(() => {}).finally(() => {
-      activePreparations--;
-      drainPreparations();
-    });
-  }
-}
+let serverQueue = Promise.resolve();
+let retryAt = 0;
+const BUSY_MESSAGE = "The speech service is busy. Wait a moment and try Listen again.";
 const listeners = new Set();
 let state = { status: "idle", error: "" };
 
@@ -45,10 +33,11 @@ export function configureSpeech(value, userScope = null) {
   stopSpeech();
   preparationController.abort();
   preparationController = new AbortController();
+  serverQueue = Promise.resolve();
+  retryAt = 0;
   configuration++;
   cache.clear();
   pending.clear();
-  preparationErrors.clear();
   scope = userScope;
   transport = value;
   listeners.forEach(listener => listener());
@@ -100,7 +89,31 @@ function rememberAudio(key, blob) {
     cache.delete(cache.keys().next().value);
 }
 
-async function loadAudio(piece, language, key, reading) {
+function requestVoice(piece, language, reading, signal, request) {
+  // Finish one in-flight generation at a time. Discard superseded clicks
+  // before they reach the server, and allow cached clips during a cooldown.
+  const generate = transport;
+  const task = serverQueue.then(async () => {
+    if (signal.aborted || request.playbackSignal?.aborted)
+      throw new DOMException("Stopped", "AbortError");
+    if (Date.now() < retryAt) throw new Error(BUSY_MESSAGE);
+    if (!generate) throw new Error("Speech is unavailable.");
+    try {
+      return await generate(piece, language, signal, reading);
+    } catch (error) {
+      if (error.status === 429 && !signal.aborted) {
+        const seconds = Number(error.retryAfter) || 3;
+        retryAt = Date.now() + Math.max(1, Math.min(seconds, 30)) * 1000;
+        throw new Error(BUSY_MESSAGE);
+      }
+      throw error;
+    }
+  });
+  serverQueue = task.catch(() => {});
+  return task;
+}
+
+async function loadAudio(piece, language, key, reading, request) {
   const selectedScope = scope;
   const selectedConfiguration = configuration;
   const signal = preparationController.signal;
@@ -110,9 +123,7 @@ async function loadAudio(piece, language, key, reading) {
     if (!blob) blob = await readBundledAudio(piece, language, signal);
   }
   if (!blob) {
-    if (!transport) throw new Error("Speech is unavailable.");
-    blob = await transport(piece, language, signal, reading);
-    if (signal.aborted) throw new DOMException("Stopped", "AbortError");
+    blob = await requestVoice(piece, language, reading, signal, request);
   }
   if (selectedConfiguration !== configuration) throw new DOMException("Stopped", "AbortError");
   if (!blob.size) throw new Error("The speech service returned empty audio.");
@@ -123,28 +134,21 @@ async function loadAudio(piece, language, key, reading) {
   return blob;
 }
 
-function voiceBlob(piece, language, reading) {
+function voiceBlob(piece, language, reading, playbackSignal) {
   const key = speechKey(piece, language, reading);
   if (cache.has(key)) return Promise.resolve(cache.get(key));
-  if (!pending.has(key)) {
-    preparationErrors.delete(key);
-    const task = loadAudio(piece, language, key, reading);
-    pending.set(key, task);
-    const selectedConfiguration = configuration;
-    task.then(() => {
-      if (configuration === selectedConfiguration) {
-        pending.delete(key);
-        listeners.forEach(listener => listener());
-      }
-    }, error => {
-      if (configuration === selectedConfiguration) {
-        pending.delete(key);
-        if (error.name !== "AbortError") preparationErrors.set(key, error.message);
-        listeners.forEach(listener => listener());
-      }
-    });
+  const existing = pending.get(key);
+  if (existing) {
+    existing.playbackSignal = playbackSignal;
+    return existing.task;
   }
-  return pending.get(key);
+  const request = { playbackSignal };
+  const task = loadAudio(piece, language, key, reading, request).finally(() => {
+    if (pending.get(key) === request) pending.delete(key);
+  });
+  request.task = task;
+  pending.set(key, request);
+  return task;
 }
 
 function firstPieces(text, lang, reading) {
@@ -158,39 +162,6 @@ export async function prepareSpeech(text, lang = "en", reading = false) {
   // Only the opening clip is fetched ahead of time. Playback prepares subsequent clips.
   for (const item of firstPieces(text, lang, reading))
     await voiceBlob(item.piece, item.language, reading);
-}
-
-export function usePreparedSpeech(text, lang = "en", enabled = true, reading = false) {
-  const key = JSON.stringify([text, lang, reading]);
-  const selectedConfiguration = useSyncExternalStore(
-    listener => { listeners.add(listener); return () => listeners.delete(listener); },
-    () => configuration,
-    () => 0,
-  );
-  const status = useSyncExternalStore(
-    listener => { listeners.add(listener); return () => listeners.delete(listener); },
-    () => {
-      if (!enabled || !text) return "idle";
-      try {
-        const pieces = firstPieces(text, lang, reading);
-        if (pieces.every(item => cache.has(speechKey(item.piece, item.language, reading)))) return "ready";
-        if (pieces.some(item => preparationErrors.has(speechKey(item.piece, item.language, reading)))) return "error";
-        return "preparing";
-      } catch { return "error"; }
-    },
-    () => "idle",
-  );
-  useEffect(() => {
-    if (!enabled || !text) return;
-    const controller = new AbortController();
-    // Let typed text settle before making an audio request.
-    const timer = setTimeout(() => {
-      preparationQueue.push({ signal: controller.signal, run: () => prepareSpeech(text, lang, reading) });
-      drainPreparations();
-    }, 300);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [key, enabled, selectedConfiguration]);
-  return { ready: status === "ready", preparing: status === "preparing", failed: status === "error" };
 }
 
 function waitForAudio(promise, signal) {
@@ -268,7 +239,7 @@ export async function speak(text, lang = "en", slow = false, reading = false) {
     const pieces = parts.flatMap(part => speechChunks(part.text, reading).map(piece => ({
       piece, language: part.lang === "fil" ? "fil" : "en",
     })));
-    const prepareServer = item => waitForAudio(voiceBlob(item.piece, item.language, reading), signal)
+    const prepareServer = item => waitForAudio(voiceBlob(item.piece, item.language, reading, signal), signal)
       .then(blob => ({ blob }), error => ({ error }));
     const prepare = index => {
       const item = pieces[index];
@@ -281,18 +252,18 @@ export async function speak(text, lang = "en", slow = false, reading = false) {
       const item = pieces[index];
       const value = await prepared;
       if (current !== generation) return;
-      // One clip ahead keeps reading continuous without queuing a whole story.
-      prepared = index + 1 < pieces.length ? prepare(index + 1) : null;
-      if (value?.voice) {
-        await playNative(item.piece, value.voice, slow);
-      } else if (value?.error) {
+      let voice = value?.voice;
+      if (value?.error) {
         if (reading && value.error instanceof TypeError)
           throw new Error("The reading voice is unavailable. Check your internet connection and try Listen again.");
         if (reading) throw value.error;
-        const fallback = matchingVoice(item.language);
-        if (!fallback) throw value.error;
-        await playNative(item.piece, fallback, slow);
-      } else if (value) await playBlob(value.blob, slow, reading);
+        voice = matchingVoice(item.language);
+        if (!voice) throw value.error;
+      }
+      // Only prepare the next clip once the current one can play.
+      prepared = index + 1 < pieces.length ? prepare(index + 1) : null;
+      if (voice) await playNative(item.piece, voice, slow);
+      else await playBlob(value.blob, slow, reading);
       if (current !== generation) return;
     }
   } catch (error) {

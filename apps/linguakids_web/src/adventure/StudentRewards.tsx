@@ -1,6 +1,7 @@
 import React,{useState} from 'react';
-import type {MissionRewards,MissionBadge} from './types';
+import type {ConnectionStatus,MissionRewards,MissionBadge} from './types';
 import './mission-rewards.css';
+import './mission-celebration.css';
 
 export function MedalArt({earned=true}:{earned?:boolean}){
  return <svg viewBox="0 0 72 80" width="60" height="68" aria-hidden="true" className={earned?'mission-medal':'mission-medal is-locked'}><path d="M17 40 9 77l20-9 10 10 5-37Z" fill="#00a896"/><path d="m34 42 5 36 13-11 13 4-12-34Z" fill="#237cbe"/><circle cx="36" cy="30" r="27" fill="#f5c95d" stroke="#a86a12" strokeWidth="3"/><circle cx="36" cy="30" r="21" fill="#ffe396" stroke="#e1a536" strokeWidth="2"/><path d="m36 14 5 10 11 2-8 8 2 11-10-5-10 5 2-11-8-8 11-2Z" fill="#b67517"/></svg>;
@@ -29,6 +30,89 @@ export function StudentRewards({rewards,language='fil'}:{rewards?:MissionRewards
  </div>;
 }
 
-export function MissionCelebration({badges}:{badges:MissionBadge[]}){
- return <div className="mission-celebration" role="status"><MedalArt/><h3>Mission accomplished!</h3><p>Natapos mo ang lahat ng kailangang gawain. Magaling ang pagsisikap mo!</p>{badges.map(badge=><p key={`${badge.grade_level}:${badge.id}`}><strong>{badge.title}</strong>{badge.verification==='local_pending_verification'&&<small> · Naka-save sa laptop; kailangan pang beripikahin online.</small>}</p>)}</div>;
+type MissionCelebrationProps = {
+  badges: MissionBadge[];
+  quizScore?: {correct:number;total:number}|null;
+  starsEarned?: number|null;
+  nextMission?: string|null;
+  reducedMotion?: boolean;
+  connection?: ConnectionStatus;
+  language?: 'en'|'fil';
+  onContinue?: ()=>void;
+  onReplay?: ()=>void;
+  onMap?: ()=>void;
+};
+
+export function MissionCelebration({
+  badges, quizScore, starsEarned, nextMission, reducedMotion=false, connection,
+  language='en', onContinue, onReplay, onMap,
+}:MissionCelebrationProps){
+  const english=language==='en';
+  const say=(en:string,fil:string)=>english?en:fil;
+  const score=quizScore && Number.isInteger(quizScore.correct) && Number.isInteger(quizScore.total) &&
+    quizScore.total>0 && quizScore.correct>=0 && quizScore.correct<=quizScore.total ? quizScore : null;
+  const stars=typeof starsEarned==='number' && Number.isInteger(starsEarned) && starsEarned>=0 ? starsEarned : null;
+
+  const connectionText=connection && {
+    online: say('Online','Online'),
+    'offline-collection': say('Offline collection','Lokal na koleksyon'),
+    offline: say('Offline','Walang koneksyon'),
+    'awaiting-scoring': say('Awaiting scoring','Hinihintay ang iskor'),
+  }[connection];
+
+  return <section className="mission-celebration" data-reduced-motion={reducedMotion}>
+    <header className="mission-celebration-hero">
+      {connectionText&&<span className="mission-celebration-connection" data-connection={connection}>{connectionText}</span>}
+      <div className="mission-celebration-confetti" aria-hidden="true">
+        {Array.from({length:12},(_,index)=><i key={index}/>)}
+      </div>
+      <div className="mission-celebration-chest" aria-hidden="true">
+        <div className="mission-celebration-glow"/>
+        <div className="mission-celebration-chest-lid"/>
+        <div className="mission-celebration-chest-base"/>
+        <div className="mission-celebration-chest-lock">★</div>
+      </div>
+      <h3 className="mission-celebration-ribbon">{say('Mission complete!','Tapos na ang misyon!')}</h3>
+      <p role="status">{say('Congratulations! You finished every required activity.','Binabati ka namin! Natapos mo ang lahat ng kailangang gawain.')}</p>
+    </header>
+
+    {(score||stars!==null)&&<dl className="mission-celebration-results">
+      {score&&<div>
+        <dt>{say('Quiz score','Iskor sa pagsusulit')}</dt>
+        <dd>{score.correct}<span> / {score.total}</span></dd>
+      </div>}
+      {stars!==null&&<div>
+        <dt>{say('Stars earned','Mga bituing nakuha')}</dt>
+        <dd><span className="mission-celebration-star" aria-hidden="true">★</span> {stars}</dd>
+      </div>}
+    </dl>}
+
+    {badges.length>0&&<ul className="mission-celebration-badges" aria-label={say('Mission badges','Mga medalya sa misyon')}>
+      {badges.map(badge=><li key={badge.grade_level+':'+badge.id}>
+        <MedalArt/>
+        <div>
+          <strong>{badge.title}</strong>
+          <small>{badge.verification==='local_pending_verification'
+            ?say('Saved on this device · awaiting verification','Naka-save rito · hinihintay ang beripikasyon')
+            :badge.verification==='preview'
+              ?say('Sample badge','Halimbawang medalya')
+              :say('Badge earned!','Nakuha mo ang medalya!')}</small>
+        </div>
+      </li>)}
+    </ul>}
+
+    {nextMission&&<p className="mission-celebration-next">
+      <span>{say('Next mission unlocked','Bukas na ang susunod na misyon')}</span>
+      <strong>{nextMission}</strong>
+    </p>}
+
+    {(onContinue||onReplay||onMap)&&<div className="mission-celebration-actions">
+      {onContinue&&<button type="button" className="mission-celebration-primary" onClick={onContinue}>
+        {nextMission?say('Start next mission','Simulan ang susunod na misyon'):say('Continue to the map','Magpatuloy sa mapa')}
+        <span aria-hidden="true">→</span>
+      </button>}
+      {onReplay&&<button type="button" className="mission-celebration-map" onClick={onReplay}>{say('Replay for practice','Ulitin para magsanay')}</button>}
+      {onMap&&<button type="button" className="mission-celebration-map" onClick={onMap}>{say('Back to map','Bumalik sa mapa')}</button>}
+    </div>}
+  </section>;
 }

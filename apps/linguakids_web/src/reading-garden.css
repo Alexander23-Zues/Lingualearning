@@ -94,16 +94,10 @@
 :root:root .public-refresh footer { color: #506968; border-color: #dce6dd; }
 
 /* Account pages share the same warm, graphic language. */
-:root:root .public-auth-refresh .auth-aside { background: #123f40; color: white; }
-:root:root .public-auth-refresh .auth-aside :is(h1,p,small,.eyebrow) { color: #edf8f1; }
-:root:root .public-auth-refresh .auth-aside .brand { color: #a8e4d4; }
+:root:root .public-auth-refresh .auth-aside .brand { color: #096b65; }
 :root:root .public-auth-refresh .auth-aside img { border-radius: 20px; border: 5px solid #f6cc5a; transform: rotate(-3deg); max-height: 310px; object-fit: cover; }
 :root:root .public-auth-refresh .auth-aside-note { background: #fff2c9; border-color: #f6cc5a; transform: rotate(3deg); }
 :root:root .public-auth-refresh .auth-aside-note :is(span,strong,svg) { color: #425c49; }
-:root:root .public-auth-refresh .auth-main { background: #fffcf5; }
-:root:root .public-auth-refresh .auth-card { max-width: 500px; }
-:root:root .public-auth-refresh .auth-card h1 { color: #163e40; }
-:root:root .public-auth-refresh .auth-card > p { color: #556c70; }
 :root:root .public-auth-refresh .public-auth-emblem { color: #096b65; background: #e0eee5; border-color: #c1d9ce; border-radius: 16px; transform: rotate(-6deg); }
 
 /* Workspace: a calm work surface and a distinct, dark navigation rail. */

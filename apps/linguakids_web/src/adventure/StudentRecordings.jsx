@@ -20,7 +20,7 @@ export function StudentRecordings({child}){
   await progress.refresh();
   if(current!==request.current)return;
   if(result.recognition_status==='no_speech')setMessage(uiText('No speech detected. No reading credit was awarded.'));
-  else if(result.recognition_status==='unclear')setMessage(uiText('The recording is unclear. Review the audio and current mission before deciding whether teacher approval is appropriate.'));
+  else if(result.recognition_status==='unclear')setMessage(uiText('The recording was unclear. The learner can record another reading from the story.'));
   else setMessage(uiText('Reading evidence updated. Check the remaining story parts, then update results from the saved backup.'));
   if(result.recognition_status!=='no_speech'){setArchiveId(row.archive_id);setTransferOpen(true);}
  }
@@ -33,11 +33,11 @@ export function StudentRecordings({child}){
   setPending(result.pending_details||[]);
  }
  return <section className="student-recordings"><h3>{uiText('Saved story recordings')}</h3><p>{uiText('Listen to collected audio before reviewing reading progress. Recognition compares heard words; it is not a validated pronunciation grade.')}</p>
- {repository.collection&&<Notice>{uiText('Recordings are saved on this laptop. Export a backup and transfer it online for fresh AI recognition. Teacher reading review is available in Mission progress.')}</Notice>}
+ {repository.collection&&<Notice>{uiText('Recordings are saved on this laptop. Export a backup and transfer it online for a fresh reading check.')}</Notice>}
  {child.active===false&&<Notice>{uiText('This learner is inactive. You can listen to historical audio; reactivate the profile before recording new reading evidence.')}</Notice>}
  {error&&<Notice error>{error}</Notice>}{action.error&&<Notice error>{action.error}</Notice>}{message&&<Notice>{message}</Notice>}
  {!!pending.length&&<div className="notice"><strong>{uiText('Still needs review')}</strong><ul>{[...new Set(pending.map(item=>item.reason))].slice(0,5).map(reason=><li key={reason}>{reason}</li>)}</ul></div>}
- {!repository.collection&&archives.length>0&&<details className="panel recording-transfer" open={transferOpen} onToggle={event=>setTransferOpen(event.currentTarget.open)}><summary>{uiText('Finish offline result transfer')}</summary><p>{uiText('After checking the story recordings or approving observed reading, recheck this saved backup. Verified responses update the mission map and gradebook without another ZIP upload. A backup may contain several learners.')}</p><Select label="Saved backup" value={archiveId} disabled={action.busy} onChange={event=>{setArchiveId(event.target.value);setPending([]);setMessage('');}} values={archives.map((id,index)=>[id,uiText('Backup {0}',[index+1])])}/><Button disabled={action.busy||!archiveId} onClick={()=>action.run(retry)}>{uiText(action.busy?'Updating verified progress…':'Update results from saved backup')}</Button></details>}
+ {!repository.collection&&archives.length>0&&<details className="panel recording-transfer" open={transferOpen} onToggle={event=>setTransferOpen(event.currentTarget.open)}><summary>{uiText('Finish offline result transfer')}</summary><p>{uiText('After checking the story recordings, recheck this saved backup. Verified responses update the mission map and gradebook without another ZIP upload. A backup may contain several learners.')}</p><Select label="Saved backup" value={archiveId} disabled={action.busy} onChange={event=>{setArchiveId(event.target.value);setPending([]);setMessage('');}} values={archives.map((id,index)=>[id,uiText('Backup {0}',[index+1])])}/><Button disabled={action.busy||!archiveId} onClick={()=>action.run(retry)}>{uiText(action.busy?'Updating verified progress…':'Update results from saved backup')}</Button></details>}
  <Button variant="secondary" disabled={loading||action.busy} onClick={()=>load()}>{uiText('Refresh recordings')}</Button>
  {loading&&<p role="status">{uiText('Loading recordings…')}</p>}{!loading&&!error&&!rows.length&&<Notice>{uiText('No collected recordings found for this learner. Online-only recordings are processed for the request and are not retained here.')}</Notice>}
  <div className="recording-list">{rows.map(row=><article className="panel" key={row.id}><strong>{row.expected_text||uiText('Story recording')}</strong><p>{row.saved_at?new Date(row.saved_at).toLocaleString():''} · {Math.round(row.duration_seconds||0)}s · {uiText(row.complete?'Complete recording':'Partial recording')}</p>

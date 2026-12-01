@@ -1,3 +1,5 @@
+import {reportedMaterialVersion} from '../domain';
+
 // One definition of progress for the roster, student record and mission monitor.
 export function quizPercent(attempt) {
   if (attempt?.assessment_type === 'pending_online_scoring' || attempt?.correct_count == null || !(attempt.total_count > 0)) return null;
@@ -5,7 +7,7 @@ export function quizPercent(attempt) {
 }
 
 export function quizVersionKey(attempt) {
-  return `${attempt.material_id}:${attempt.material_version ?? attempt.version ?? 1}`;
+  return `${attempt.material_id}:${reportedMaterialVersion(attempt)}`;
 }
 
 export function mergeRecordedAttempts(...groups) {
@@ -37,23 +39,22 @@ export function quizDevelopment(attempts = []) {
 }
 
 export function learnerProgress(learner, attempts = []) {
-  if (!learner) return { state: 'unavailable', label: 'Progress unavailable', completed: 0, total: 0, percent: null, current: null, stage: null, reviews: [], quizzes: [] };
+  if (!learner) return { state: 'unavailable', label: 'Progress unavailable', completed: 0, total: 0, percent: null, current: null, stage: null, quizzes: [] };
   const stages = learner.adventure?.stages || [];
   const steps = stages.flatMap(stage => stage.steps || []).filter(step=>step.status!=='not-assigned');
   const completed = steps.filter(step => step.status === 'completed').length;
-  const current = steps.find(step => step.id === learner.adventure?.current_step_id) || null;
+  const tutorialRequired=learner.adventure?.tutorial_status==='required';
+  const current = tutorialRequired ? null : steps.find(step => step.id === learner.adventure?.current_step_id) || null;
   const stage = stages.find(item => item.steps?.some(step => step.id === current?.id)) || null;
-  const reviews = stages.flatMap(stage => (stage.steps || []).filter(step => step.status === 'needs_review').map(step => ({ stage, step })));
   let state = !steps.length ? 'unprepared' : !current && completed === steps.length ? 'completed' : completed ? 'in-progress' : 'not-started';
-  if (current?.status === 'needs_review') state = 'reading-review';
+  if (current?.status === 'needs_review') state = 'reading-retry';
   else if (current?.status === 'pending_online_scoring') state = 'pending-scoring';
   else if (current?.kind === 'quiz' && current.score?.correct != null && current.score.total > 0 && 100 * current.score.correct / current.score.total < 80) state = 'quiz-retry';
-  if(learner.adventure?.placement?.requires_review)state='placement-review';
-  const labels = { unprepared: 'Missions not prepared', completed: 'All missions completed', 'in-progress': 'In progress', 'not-started': 'Ready to start', 'reading-review': 'Teacher reading review', 'pending-scoring': 'Awaiting online scoring', 'quiz-retry': 'Quiz needs another try','placement-review':'Teacher placement review' };
+  const labels = { unprepared: 'Missions not prepared', completed: 'All missions completed', 'in-progress': 'In progress', 'not-started': tutorialRequired?'Tutorial to do':'Ready to start', 'reading-retry': 'Reading needs another try', 'pending-scoring': 'Awaiting online scoring', 'quiz-retry': 'Quiz needs another try' };
   const allAttempts = [...attempts, ...(learner.quiz_attempts || [])];
   const dates = allAttempts.map(a => a.completed_at).filter(value => value && Number.isFinite(Date.parse(value))).sort((a, b) => Date.parse(b) - Date.parse(a));
   return { state, label: labels[state], completed, total: steps.length, percent: steps.length ? Math.round(100 * completed / steps.length) : null,
-    current, stage, stageNumber: stage ? stages.indexOf(stage) + 1 : null, reviews,
+    current, tutorialRequired, stage, stageNumber: stage ? stages.indexOf(stage) + (learner.adventure?.tutorial_status ? 2 : 1) : null,
     completedLevels: stages.filter(stage => stage.status === 'completed').length, totalLevels: stages.length,
     lastActivity: dates[0] || null, quizzes: quizDevelopment(allAttempts) };
 }

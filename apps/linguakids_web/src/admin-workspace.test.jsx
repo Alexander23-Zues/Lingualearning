@@ -44,13 +44,16 @@ it('manages material types through one library, with a single create action',asy
   fireEvent.click(within(types).getByRole('link',{name:'Quizzes',exact:true}));
   await screen.findByRole('heading',{name:'Quizzes & worksheets',level:2,exact:true});
   expect(screen.getAllByRole('button',{name:'Create material',exact:true})).toHaveLength(1);
-  expect(document.querySelectorAll('.material-card')).toHaveLength(1);
+  const quiz = screen.getByRole('heading',{name:'Quiz 1 · Words we discovered',exact:true}).closest('article');
+  expect(within(quiz).getByText('quiz',{exact:true})).toBeTruthy();
   expect(screen.queryByRole('button',{name:'Save offline',exact:true})).toBe(null);
-  expect(screen.getByRole('button',{name:'Review',exact:true})).not.toBe(null);
+  expect(within(quiz).getByRole('button',{name:'Review',exact:true})).toBeTruthy();
   expect(screen.getByText(/^Question banks \(/)).not.toBe(null);
   fireEvent.click(within(types).getByRole('link',{name:'Stories',exact:true}));
   await screen.findByRole('heading',{name:'Stories',level:2,exact:true});
-  expect(document.querySelectorAll('.material-card')).toHaveLength(1);
+  const story = screen.getByRole('heading',{name:'The reading garden',exact:true}).closest('article');
+  expect(within(story).getByText('story',{exact:true})).toBeTruthy();
+  expect(screen.queryByRole('heading',{name:'Quiz 1 · Words we discovered',exact:true})).toBeNull();
 });
 it('keeps dataset records, training packages, and model approval accessible as separate AI tabs',async()=>{
   await mount('/workspace/ai?tab=datasets');
@@ -72,6 +75,26 @@ it('does not repeat the participation dashboard in the operational overview',asy
   expect(screen.getByRole('heading',{name:'Administration at a glance',exact:true})).not.toBe(null);
   expect(screen.queryByRole('heading',{name:'Progress by grade',exact:true})).toBe(null);
   expect(screen.getByRole('link',{name:/Submitted teaching materials/}).getAttribute('href')).toBe('#/workspace/resources?status=submitted');
+});
+it('uses only active learners for every participation metric and the grade chart',async()=>{
+  await mount('/workspace/reports?view=participation','administrator',async(repository)=>{
+    const data=await repository.snapshot();
+    data.children=[
+      {id:'active',nickname:'Active learner',grade_level:1,active:true},
+      {id:'inactive',nickname:'Archived learner',grade_level:1,active:false},
+    ];
+    data.attempts=[{id:'archived-attempt',child_id:'inactive',activity_kind:'quiz',
+      material_id:'quiz',correct_count:5,total_count:5}];
+    repository.snapshot=async()=>data;
+  });
+  await screen.findByRole('heading',{name:'Classroom participation'});
+  const stat=(name)=>within(screen.getByText(name,{exact:true}).closest('.stat')).getByRole('strong');
+  expect(stat('Student profiles').textContent).toBe('1');
+  expect(stat('Participating students').textContent).toBe('0');
+  expect(stat('Completed activities').textContent).toBe('0');
+  expect(screen.getByText('0/1',{exact:true})).toBeTruthy();
+  expect(screen.getByRole('cell',{name:'Active learner'})).toBeTruthy();
+  expect(screen.queryByRole('cell',{name:'Archived learner'})).toBeNull();
 });
 it('paginates the full material list and resets the page when searching',async()=>{
   await mount('/workspace/resources','administrator',async(repository)=>{

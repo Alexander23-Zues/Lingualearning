@@ -1,8 +1,9 @@
 import { TeacherAdventure } from './adventure/TeacherAdventure';
 import {TeacherRoster} from './adventure/TeacherRoster';
 import {ClassBaselines,StudentBaselines} from './reading-baselines';
+import {assignedGrades} from './grade-scope';
 import {matchesMissionFilter} from './adventure/teacher-analytics';
-import {TeacherPlacement} from './adventure/TeacherPlacement';
+import {TeacherEnglishAssessment} from './adventure/TeacherEnglishAssessment';
 import {StudentRecordings} from './adventure/StudentRecordings';
 import {TeacherProgressProvider,useTeacherProgress} from './adventure/TeacherProgressContext';
 import {ProgressLoadNotice,CompactMissionProgress,StudentMissionRecord,QuizDevelopmentTable} from './adventure/TeacherStudentProgress';
@@ -52,6 +53,7 @@ import {
   materialStatuses,
   quizIdentity,
   recordedQuizAttempts,
+  reportedMaterialVersion,
   worksheetHtml,
 } from "./domain";
 import {
@@ -217,8 +219,7 @@ export function WorkspaceShell() {
                 <small>{user.email}</small>
                 {user.role === "educator" && <Link className="mobile-account-action" to="/presentation" onClick={(e) => { e.currentTarget.closest("details").open = false; }}>{uiText("Present to class")}</Link>}
                 <button className="mobile-account-action account-signout" onClick={async () => {
-                  try { await repository.signOut();
-                  navigate(user.role === "administrator" ? "/admin-login" : "/login", { replace: true }); }
+                  try { await repository.signOut(); navigate(user.role === "administrator" ? "/admin-login" : "/login", { replace: true }); }
                   catch (e) { alert(errorText(e)); }
                 }}>{uiText("Sign out of account")}</button>
                 <Link
@@ -622,8 +623,14 @@ export function Materials({ section = "resources" }) {
     : otherActivityType;
   function setActivityType(value) {
     if (!lessonLibrary) {setOtherActivityType(value);return;}
+    if (focusedMaterial) {
+      setQuery("");
+      setGrade(user.grade_levels?.length === 1 ? String(user.grade_levels[0]) : "");
+      setMaterialNotice("");
+    }
     setMaterialParams(previous => {
       const next = new URLSearchParams(previous);
+      next.delete("focus");
       if (value) next.set("type", value);else next.delete("type");
       return next;
     });
@@ -634,7 +641,7 @@ export function Materials({ section = "resources" }) {
 
     // A new material must remain discoverable even if the previous filters excluded it.
     setQuery(savedMaterial.title);setGrade(String(savedMaterial.grade_level));
-    changeStatus("");setFavorites(false);setArea("");setLanguage("");setQuarter("");setVersion("");
+    setStatus("");setFavorites(false);setArea("");setLanguage("");setQuarter("");setVersion("");setOtherActivityType("");
     setMaterialPage(1);
     if (admin) {
       const selectedType = materialParams.get("type");
@@ -646,6 +653,7 @@ export function Materials({ section = "resources" }) {
       const next = new URLSearchParams(previous);
       if (lessonLibrary && savedMaterial.kind !== "lesson") next.set("view", "materials");
       if (next.get("type")) next.set("type", savedMaterial.kind);
+      next.set("focus", savedMaterial.id);
       return next;
     }, {replace:true});
     setMaterialNotice(uiText('Saved "{0}". Clear the search to browse other materials.', [savedMaterial.title]));
@@ -662,10 +670,12 @@ export function Materials({ section = "resources" }) {
   }
   function changeMaterialQuery(value) {
     setQuery(value);
+    setMaterialNotice("");
     if(materialParams.has("focus"))setMaterialParams(previous=>{const next=new URLSearchParams(previous);next.delete("focus");return next;},{replace:true});
   }
   function clearFilters() {
     setQuery('');setGrade('');setStatus('');setFavorites(false);setArea('');setQuarter('');setVersion('');setLanguage('');setOtherActivityType('');
+    setMaterialNotice("");
     setMaterialParams(previous=>{
       const next=new URLSearchParams(previous);next.delete("focus");
       if(admin)next.delete("status");if(lessonLibrary)next.delete("type");return next;
@@ -729,11 +739,13 @@ export function Materials({ section = "resources" }) {
         a.grade_level - b.grade_level ||
         (a.quiz_number || 0) - (b.quiz_number || 0),
     );
-  if (kind === "game") {
+  else if (kind === "game") {
     rows.sort((a, b) =>
       Number(b.body?.collection === wordGardenCollection) - Number(a.body?.collection === wordGardenCollection) ||
       (a.body?.garden_set || 0) - (b.body?.garden_set || 0),
     );
+  } else if (section !== "downloads") {
+    rows.sort((a, b) => (Date.parse(b.updated_at) || 0) - (Date.parse(a.updated_at) || 0));
   }
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
   const currentPage = Math.min(materialPage, pageCount);
@@ -1115,19 +1127,23 @@ export function Materials({ section = "resources" }) {
 }
 export function Students() {
   useUiLanguage();
-  const { data, refresh, openStudent } = useApp(),
+  const { data, refresh, openStudent, repository, user } = useApp(),
     navigate = useNavigate(),
     action = useAction();
   const progress = useTeacherProgress();
   const [params,setParams] = useSearchParams();
+  const assigned=assignedGrades(user);
+  const requestedGrade=Number(params.get('grade'));
+  const routedGrade=assigned.includes(requestedGrade)?String(requestedGrade):assigned.length===1?String(assigned[0]):'';
   const [query, setQuery] = useState(""),
     [editor, setEditor] = useState(null),
     [detail, setDetail] = useState(null),
     [baselines,setBaselines] = useState(false),
-    [grade, setGrade] = useState(()=>params.get('grade')||''),
-    [active, setActive] = useState(()=>params.get('profile')||''),
-    [missionFilter,setMissionFilter] = useState(()=>params.get('mission')||''),
+    [grade, setGrade] = useState(routedGrade),
+    [active, setActive] = useState(()=>params.get('profile')??(repository?.collection?'active':'')),
+    [missionFilter,setMissionFilter] = useState(()=>params.get('mission')==='reading-review'?'reading-retry':params.get('mission')||''),
     [page,setPage] = useState(1);
+  useEffect(()=>{setGrade(routedGrade);},[routedGrade]);
   useEffect(()=>{setPage(1);},[query,grade,active,missionFilter]);
   useEffect(()=>{const id=params.get('student');if(id){const found=data.children.find(child=>child.id===id);if(found)setDetail(found);}},[params,data.children]);
   const closeDetail=()=>{setDetail(null);if(params.has('student')){const next=new URLSearchParams(params);next.delete('student');setParams(next,{replace:true});}};
@@ -1139,6 +1155,8 @@ export function Students() {
         String(c.active) === (active === "active" ? "true" : "false")) &&
       matchesMissionFilter(learnerProgress(progress.byChild.get(c.id)).state,missionFilter),
   );
+  const gradeTwoRosterPending=grade==='2'&&assigned.includes(2)&&!repository?.preview&&user?.account_kind!=='review'&&
+    !data.children.some(child=>child.grade_level===2&&!child.is_demo);
   const pageCount=Math.max(1,Math.ceil(rows.length/12)),currentPage=Math.min(page,pageCount);
   return (
     <>
@@ -1163,7 +1181,7 @@ export function Students() {
           onChange={(e) => setGrade(e.target.value)}
           values={[
             ["", "All my grades"],
-            ...grades.map((g) => [g, `Grade ${g}`]),
+            ...assigned.map((g) => [g, `Grade ${g}`]),
           ]}
         />
         <Select
@@ -1177,14 +1195,16 @@ export function Students() {
           ]}
         />
         <Select label={uiText('Mission status')} value={missionFilter} onChange={event=>setMissionFilter(event.target.value)} values={[
-          ['','All mission statuses'],['not-started','Ready to start'],['in-progress','In progress'],['needs-attention','Needs attention'],['reading-review','Teacher reading review'],['quiz-retry','Quiz needs another try'],['pending-scoring','Awaiting online scoring'],['completed','All missions completed'],['not-ready','Unavailable / not prepared'],['unavailable','Progress unavailable'],
+          ['','All mission statuses'],['not-started','Ready to start'],['in-progress','In progress'],['needs-attention','Needs attention'],['reading-retry','Reading needs another try'],['quiz-retry','Quiz needs another try'],['pending-scoring','Awaiting online scoring'],['completed','All missions completed'],['not-ready','Unavailable / not prepared'],['unavailable','Progress unavailable'],
         ]}/>
       </Toolbar>
       {action.error && <Notice error>{action.error}</Notice>}
-      {rows.length>0&&<TeacherRoster students={rows.slice((currentPage-1)*12,currentPage*12)} progress={progress} attempts={data.attempts} busy={action.busy} onDetails={setDetail} onEdit={setEditor} onOpen={child=>action.run(async()=>{await openStudent(child.id);navigate('/student');})}/>}
+      {rows.length>0&&<TeacherRoster records={data.records} students={rows.slice((currentPage-1)*12,currentPage*12)} progress={progress} attempts={data.attempts} busy={action.busy} onDetails={setDetail} onEdit={setEditor} onOpen={child=>action.run(async()=>{await openStudent(child.id);navigate('/student');})}/>}
       {rows.length>0&&<div className="teacher-progress-refresh" aria-label={uiText('Student pages')}><span>{uiText('{0} students · Page {1} of {2}',[rows.length,currentPage,pageCount])}</span><div className="actions"><Button variant="secondary" disabled={currentPage<=1} onClick={()=>setPage(currentPage-1)}>{uiText('Previous')}</Button><Button variant="secondary" disabled={currentPage>=pageCount} onClick={()=>setPage(currentPage+1)}>{uiText('Next')}</Button></div></div>}
       {!rows.length && (
-        <Empty title={uiText(data.children.length?'No students match these filters':'No students yet')}>{uiText(data.children.length?'Change your search or filters to find a student.':'Add a student profile to begin tracking missions.')}</Empty>
+        <Empty title={uiText(gradeTwoRosterPending?'Grade 2 school roster pending':data.children.length?'No students match these filters':'No students yet')}>
+          {uiText(gradeTwoRosterPending?'Grade 2 student profiles will appear here after the school provides its roster.':data.children.length?'Change your search or filters to find a student.':'Add a student profile to begin tracking missions.')}
+        </Empty>
       )}
       <details className="student-profile-info"><summary>{uiText('Student profile information')}</summary>
       <Notice>
@@ -1202,7 +1222,7 @@ export function Students() {
       {detail && (
         <StudentDetail
           child={data.children.find((c) => c.id === detail.id) || detail}
-          initialTab={detail.baseline?'baseline':params.get('tab')==='placement'?'placement':'missions'}
+          initialTab={detail.baseline?'baseline':['placement','recordings'].includes(params.get('tab'))?params.get('tab'):'missions'}
           onClose={closeDetail}
         />
       )}
@@ -1246,12 +1266,12 @@ function StudentDetail({ child, onClose, initialTab='missions' }) {
           onClick={() => setTab("results")}
         >{uiText("Results")}</button>
         <button className={tab==='baseline'?'active':''} onClick={()=>setTab('baseline')}>{uiText('Baseline assessment')}</button>
-        <button className={tab==='placement'?'active':''} onClick={()=>setTab('placement')}>{uiText('English placement')}</button>
+        <button className={tab==='placement'?'active':''} onClick={()=>setTab('placement')}>{uiText('English assessment')}</button>
         <button className={tab==='recordings'?'active':''} onClick={()=>setTab('recordings')}>{uiText('Recordings')}</button>
       </div>
       <div className="actions student-record-controls"><Button disabled={!child.active || action.busy} onClick={start}>{uiText("Continue assigned mission")}</Button><Button variant="secondary" disabled={progress.loading} onClick={progress.refresh}>{uiText('Refresh mission progress')}</Button></div>
       {action.error && <Notice error>{action.error}</Notice>}
-      {tab==='recordings'?<StudentRecordings child={child}/>:tab==='placement'?<TeacherPlacement child={child}/>:tab==='baseline'?<StudentBaselines child={child} records={data.records}/>:tab === "results" ? <><QuizDevelopmentTable attempts={attempts}/>{pending.length>0&&<Notice>{uiText('Awaiting online scoring')}: {pending.length}. {uiText('Pending responses are saved separately and do not count as a grade.')}</Notice>}<h3>{uiText('All recorded attempts')}</h3><AttemptTable attempts={attempts} children={data.children}/></> : <StudentMissionRecord child={child} onPreview={setReader}/>}
+      {tab==='recordings'?<StudentRecordings child={child}/>:tab==='placement'?<TeacherEnglishAssessment key={child.id} child={child}/>:tab==='baseline'?<StudentBaselines child={child} records={data.records}/>:tab === "results" ? <><QuizDevelopmentTable attempts={attempts}/>{pending.length>0&&<Notice>{uiText('Awaiting online scoring')}: {pending.length}. {uiText('Pending responses are saved separately and do not count as a grade.')}</Notice>}<h3>{uiText('All recorded attempts')}</h3><AttemptTable attempts={attempts} children={data.children}/></> : <StudentMissionRecord child={child} onPreview={setReader}/>}
       {reader && (
         <MaterialReader material={reader} onClose={() => setReader(null)} />
       )}
@@ -1464,7 +1484,7 @@ function AttemptTable({ attempts, children }) {
                   {a.material_title || uiText("Learning activity")}
                 </td>
                 <td>{a.grade_level || "—"}</td>
-                <td>{a.material_version}</td>
+                <td>{reportedMaterialVersion(a)}</td>
                 <td>
                   {['quiz','game'].includes(a.activity_kind)?`${a.correct_count}/${a.total_count}`:uiText('Completed task')}
                 </td>
@@ -1482,7 +1502,7 @@ export function Reports() {
   const [reportParams]=useSearchParams();
   const { data, refresh, user } = useApp(),
     [grade, setGrade] = useState(()=>reportParams.get('grade')||''),
-    [child, setChild] = useState(""),
+    [child, setChild] = useState(()=>reportParams.get('student')||''),
     [history, setHistory] = useState(false),
     [quiz, setQuiz] = useState(""),
     [query, setQuery] = useState(""),
@@ -1541,25 +1561,27 @@ export function Reports() {
           data.children.find((c) => c.id === a.child_id)?.nickname,
           a.material_title,
           a.grade_level,
-          a.material_version,
+          reportedMaterialVersion(a),
           a.correct_count,
           a.total_count,
           a.completed_at,
         ]),
       ]
     : [
-        ["Student ID", "Student", "Grade", ...(user.role==='educator'?["Mission status", "Completed mission tasks", "Current mission task"]:[]), ...matrix.columns.map(material =>
-          `${materialTitle(material)} (v${material.version || 1})`)],
+        ["Student ID", "Student", "Grade", ...(user.role==='educator'?["Mission status", "Completed mission tasks", "Current mission task", "Mission badges earned", "Class rank"]:[]), ...matrix.columns.flatMap(material =>
+          ["Latest", "Best"].map(metric => `${materialTitle(material)} (v${reportedMaterialVersion(material)}) · ${metric}`))],
         ...matrix.rows.map((row) => [
           row.child.id,
           row.child.nickname,
           row.child.grade_level,
           ...(user.role==='educator'?[learnerProgress(missionProgress.byChild.get(row.child.id)).label,
           missionProgress.byChild.has(row.child.id)?`${learnerProgress(missionProgress.byChild.get(row.child.id)).completed} of ${learnerProgress(missionProgress.byChild.get(row.child.id)).total}`:'Unavailable',
-          learnerProgress(missionProgress.byChild.get(row.child.id)).current?.title||'']:[]),
-          ...row.cells.map((cell) => cell.attempt
-            ? `${cell.attempt.correct_count} of ${cell.attempt.total_count}`
-            : cell.text),
+          learnerProgress(missionProgress.byChild.get(row.child.id)).current?.title||'',
+          missionProgress.byChild.get(row.child.id)?.rewards?.earned_count??'',
+          missionProgress.byChild.get(row.child.id)?.rewards?.rank??'']:[]),
+          ...row.cells.flatMap(cell => cell.attempt
+            ? [`${cell.attempt.correct_count} of ${cell.attempt.total_count}`, `${cell.best.correct_count} of ${cell.best.total_count}`]
+            : [cell.text, cell.text]),
         ]),
       ];
   return (
@@ -1621,7 +1643,7 @@ export function Reports() {
             ["", "All quizzes"],
             ...allColumns.columns.map((m) => [
               m.key,
-              `Grade ${m.grade_level} · ${materialTitle(m)} · v${m.version||1}`,
+              `Grade ${m.grade_level} · ${materialTitle(m)} · v${reportedMaterialVersion(m)}`,
             ]),
           ]}
         />
@@ -1682,7 +1704,7 @@ export function Reports() {
                   <th>{uiText("Grade")}</th>
                   {user.role==='educator'&&<th>{uiText('Mission progress')}</th>}
                   {matrix.columns.map((m) => (
-                    <th key={m.key}>{materialTitle(m)}<small className="student-id">v{m.version||1}</small></th>
+                    <th key={m.key}>{materialTitle(m)}<small className="student-id">v{reportedMaterialVersion(m)}</small></th>
                   ))}
                 </tr>
               </thead>
@@ -1703,11 +1725,11 @@ export function Reports() {
                         className={`grade-cell ${cell.kind}`}
                         title={
                           cell.attempt
-                            ? uiText("{0} · version {1}", [cell.attempt.material_title, cell.attempt.material_version])
+                            ? uiText("{0} · version {1}", [cell.attempt.material_title, reportedMaterialVersion(cell.attempt)])
                             : cell.text
                         }
                       >
-                        {cell.text}
+                        {cell.text}{cell.best&&<small className="student-id">{uiText("Best")}: {cell.best.correct_count}/{cell.best.total_count}</small>}
                       </td>
                     ))}
                   </tr>

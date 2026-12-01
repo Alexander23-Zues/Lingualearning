@@ -49,6 +49,7 @@ export interface AdventureState {
   stages: MapStage[];
   current_step_id: string | null;
   quiz_pass_percent: 80;
+  tutorial_status?: 'required' | 'complete' | 'optional';
   placement?: {approved_stage_id:string;selected_stage_id:string;can_choose_start:boolean;requires_review:boolean;maximum_start_index:number|null}|null;
 }
 

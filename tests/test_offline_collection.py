@@ -1,7 +1,20 @@
 import io,json,hashlib,sys,tempfile,wave,zipfile,unittest
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).parent if (Path(__file__).parent/'offline_collection_server.py').exists() else Path(__file__).resolve().parents[1]/'scripts'))
-from offline_collection_server import Store,CollectionError
+from offline_collection_server import Store,CollectionError,validate_translation_input
+
+
+class OfflineTranslationTests(unittest.TestCase):
+    def test_uses_the_online_source_language_check(self):
+        for text, source, target, detail in (
+            ('Nagbabasa ng aklat ang bata.', 'en', 'fil', 'Switch to'),
+            ('The children are reading a story.', 'fil', 'en', 'Switch to'),
+            ('12345', 'en', 'fil', 'Type an English or Tagalog word'),
+        ):
+            with self.subTest(text=text), self.assertRaisesRegex(CollectionError, detail) as error:
+                validate_translation_input(dict(text=text, source_language=source, target_language=target))
+            self.assertEqual(error.exception.status, 422)
+        validate_translation_input(dict(text='Nagbabasa ng aklat ang bata.', source_language='fil', target_language='en'))
 
 class CollectionTests(unittest.TestCase):
     def setUp(self):
@@ -18,6 +31,67 @@ class CollectionTests(unittest.TestCase):
         out=io.BytesIO()
         with wave.open(out,'wb') as w:w.setparams((1,2,16000,0,'NONE','not compressed'));w.writeframes(b'\x10\x00'*16000)
         return out.getvalue()
+
+    def test_translation_history_is_private_and_only_saves_when_selected(self):
+        from email.message import Message
+        from threading import Thread
+        from unittest.mock import patch
+        from urllib.error import HTTPError
+        from urllib.request import Request, urlopen
+        from offline_collection_server import ThreadingHTTPServer, handler_for
+
+        def translator(request, **kwargs):
+            if request.full_url != 'http://127.0.0.1:8004/translate':
+                return urlopen(request, **kwargs)
+            forwarded = json.loads(request.data)
+            self.assertNotIn('student_token', forwarded)
+            self.assertNotIn('save_history', forwarded)
+            response = io.BytesIO(json.dumps({'translation': 'Nasa mesa ang aklat.'}).encode())
+            response.headers = Message()
+            response.headers['Content-Type'] = 'application/json'
+            return response
+
+        with ThreadingHTTPServer(('127.0.0.1', 0), handler_for(self.store, self.temp.name,
+                {'secret': 'test-inference-key', 'model_version': 'fixture', 'inference_port': 8004})) as server:
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                base = f'http://127.0.0.1:{server.server_port}'
+                with self.assertRaises(HTTPError) as unauthorized:
+                    urlopen(base + '/v1/ai/history', timeout=5)
+                self.assertEqual(unauthorized.exception.code, 401)
+                headers = {'Content-Type': 'application/json', 'Cookie': f'lk_collection={self.adult}'}
+                with patch('offline_collection_server.urllib.request.urlopen', side_effect=translator):
+                    for text, save in [('I can see the window.', False), ('The book is on the table.', True)]:
+                        payload = {'text': text, 'source_language': 'en', 'target_language': 'fil', 'save_history': save}
+                        with urlopen(Request(base+'/v1/translation', data=json.dumps(payload).encode(), headers=headers), timeout=5) as response:
+                            self.assertEqual(json.load(response)['model_version'], 'fixture')
+                with urlopen(Request(base+'/v1/ai/history', headers=headers), timeout=5) as response:
+                    history = json.load(response)
+                self.assertEqual([row['source_text'] for row in history], ['The book is on the table.'])
+                self.assertEqual(Store(self.path).translation_history(self.adult), history)
+                _, student_token = self.learner()
+                student_payload = {'text': 'I can see the window.', 'source_language': 'en', 'target_language': 'fil',
+                                   'save_history': True, 'student_token': student_token}
+                request_body = json.dumps(student_payload).encode()
+                with patch('offline_collection_server.urllib.request.urlopen', side_effect=translator):
+                    with self.assertRaises(HTTPError) as missing_session:
+                        urlopen(Request(base+'/v1/student-translation', data=request_body, headers=headers), timeout=5)
+                    self.assertEqual(missing_session.exception.code, 401)
+                    student_headers = {**headers, 'X-Student-Token': student_token}
+                    with urlopen(Request(base+'/v1/student-translation', data=request_body, headers=student_headers), timeout=5) as response:
+                        self.assertEqual(json.load(response)['translation'], 'Nasa mesa ang aklat.')
+                    with self.assertRaises(HTTPError) as locked_teacher:
+                        urlopen(Request(base+'/v1/translation', data=request_body, headers=student_headers), timeout=5)
+                    self.assertEqual(locked_teacher.exception.code, 403)
+                with self.store.connect() as db:
+                    events = [row[0] for row in db.execute("select payload from events where kind='ai_result'")]
+                self.assertEqual(len(events), 1)
+                self.assertNotIn('I can see the window.', events[0])
+            finally:
+                server.shutdown()
+                thread.join(timeout=5)
+
     def test_rejects_wrong_login_and_unauthenticated_writes(self):
         with self.assertRaises(CollectionError):self.store.login(self.profile['email'],'wrong')
         with self.assertRaises(CollectionError):self.store.rpc('workspace_snapshot',{},None)
@@ -39,6 +113,18 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(self.store.student_rpc('student_complete_material',p)['id'],result['id']);self.assertEqual(len(Store(self.path).snapshot()['attempts']),1)
         with self.assertRaises(CollectionError):self.store.student_rpc('student_complete_material',{**p,'p_answers':{'q':'a'}})
         correct=self.store.student_rpc('student_complete_material',{**p,'p_submission_id':'submission2','p_answers':{'q':'a'}});self.assertEqual(correct['correct_count'],1);self.assertEqual(correct['stars'],0)
+    def test_quiz_question_set_revision_is_preserved_for_offline_attempts(self):
+        _, token = self.learner()
+        request = {'p_token': token, 'p_material_id': 'quiz', 'p_version': 1, 'p_answers': {'q': 'a'}}
+        self.store.student_rpc('student_complete_material', {**request, 'p_submission_id': 'original-set'})
+        state = self.store.snapshot()
+        state['materials'][0]['body']['quiz_application_revision'] = 1
+        with self.store.connect() as db:
+            db.execute('update state set value=? where id=1', (json.dumps(state),))
+        self.store.student_rpc('student_complete_material', {**request, 'p_submission_id': 'revised-set'})
+        attempts = Store(self.path).snapshot()['attempts']
+        self.assertEqual([attempt['material_version'] for attempt in attempts], [1, 1])
+        self.assertEqual([attempt['quiz_application_revision'] for attempt in attempts], [0, 1])
     def test_completion_rewards_match_cloud_and_retakes_do_not_farm_stars(self):
         ids={}
         for kind,body in [('lesson',{'english':'Read a book.'}),('game',{'pairs':[{'en':'book','fil':'aklat'}]})]:

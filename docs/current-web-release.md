@@ -10,11 +10,15 @@ Administrator approval and invitation codes are not required. Existing school
 records are retained; new registrations do not automatically inherit a prior
 teacher classroom. See `docs/teacher-registration.txt`.
 
-Teacher pages provide mission progress, latest/best quiz attempts, English
-assessment evidence and teacher-confirmed starting missions. Children follow
-the assigned sequence and need 80% on each quiz. Recognition compares heard
-words; it is not validated pronunciation grading. Mother Tongue assessments
-do not automatically determine English placement.
+Teacher pages provide mission progress, latest and best quiz attempts, and
+independent English assessment evidence. Each new learner completes the
+tutorial first, then starts with the first assigned academic mission for their
+grade. Learners with active progress can revisit the tutorial and resume their
+existing sequence. Each quiz requires 80%. Recognition compares heard words.
+Teachers can review words and recordings when the reading result is uncertain.
+Meaning Detective offers story-backed questions in one beginner, one
+intermediate, and one advanced starter mission per grade. Results by
+comprehension skill appear in the learner’s record.
 
 Mission completion awards one badge per learner, grade and mission. Class
 rankings display aliases and order completed missions first, then assigned
@@ -25,7 +29,7 @@ cloud verification. Grade and real/demonstration classroom scopes are separate.
 Recordings collected on the prepared laptop can be backed up, transferred
 privately, played by their own teacher, and checked online against the exact
 current English story part. Exported scores and reading flags are not trusted.
-Transfer the same archive again to continue safely without duplicate attempts.
+Tutorial completion transfers before guided responses. Transfer the same archive again to continue safely without duplicate attempts.
 
 Online student handoff clears the adult sign-in from that browser. Returning
 requires teacher verification. The laptop collection server enforces its own

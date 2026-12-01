@@ -110,7 +110,7 @@
 :root:root .workspace[data-role="educator"] .teacher-progress-refresh .button {min-height:36px;font-size:.9375rem;padding:8px 12px}
 :root:root .workspace[data-role="educator"] .mission-status {border-radius:5px;font-size:.875rem;line-height:1.45;font-weight:550;padding:4px 7px;background:#f1f5f9;color:#475569;white-space:normal;max-width:100%}
 :root:root .workspace[data-role="educator"] .mission-status:is(.in-progress,.current) {background:#eef2ff;color:#4338ca}
-:root:root .workspace[data-role="educator"] .mission-status:is(.reading-review,.quiz-retry,.needs_review) {background:#fff7ed;color:#9a3412}
+:root:root .workspace[data-role="educator"] .mission-status:is(.reading-retry,.quiz-retry,.needs_review) {background:#fff7ed;color:#9a3412}
 :root:root .workspace[data-role="educator"] .mission-status.completed {background:#ecfdf5;color:#047857}
 :root:root .workspace[data-role="educator"] .mission-status:is(.pending-scoring,.pending_online_scoring,.unavailable) {background:#fff1f2;color:#9f1239}
 :root:root .workspace[data-role="educator"] .student-mission-summary {border:1px solid #e2e8f0;background:#f8fafc;border-radius:8px;padding:14px}

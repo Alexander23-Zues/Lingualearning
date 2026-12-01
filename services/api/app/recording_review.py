@@ -18,13 +18,14 @@ async def owned_child(child_id,user,gateway):
  return rows[0]
 
 @router.get('')
-async def recordings(child_id:UUID,user:Annotated[CurrentUser,Depends(educator)],offset:int=Query(0,ge=0),gateway=Depends(get_gateway)):
+async def recordings(child_id:UUID,user:Annotated[CurrentUser,Depends(educator)],offset:int=Query(0,ge=0),
+                     step_id:str|None=Query(None,min_length=1,max_length=180),gateway=Depends(get_gateway)):
  await owned_child(child_id,user,gateway)
  archives=await gateway._request('GET','offline_collection_archives',params={'owner_id':'eq.'+str(user.id),'select':'id,result,created_at','order':'created_at.desc','limit':30,'offset':offset})
  seen=set();result=[]
  for archive in archives:
   for rec in (archive.get('result') or {}).get('recording_index',[]):
-   if rec.get('child_id')!=str(child_id) or rec.get('id') in seen:continue
+   if rec.get('child_id')!=str(child_id) or (step_id and rec.get('adventure_step_id')!=step_id) or rec.get('id') in seen:continue
    seen.add(rec['id']);result.append({**rec,'archive_id':archive['id'],'playable':bool(rec.get('audio_object_path'))})
  return {'items':result,'next_offset':offset+30 if len(archives)==30 else None}
 

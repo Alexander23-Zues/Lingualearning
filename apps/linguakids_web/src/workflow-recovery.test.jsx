@@ -40,7 +40,8 @@ it('shows and reloads a story created from an admin Lessons filter instead of hi
   await waitFor(()=>expect(window.location.hash).not.toContain('focus='));
   const clearedPath=window.location.hash.slice(1);cleanup();await mount(clearedPath,'administrator',undefined,createPreviewRepository());
   expect(screen.getByRole('searchbox',{name:'Search',exact:true}).value).toBe('');
-  expect(document.querySelectorAll('.material-card')).toHaveLength(2);
+  expect(screen.getByRole('heading',{name:'New admin story',exact:true})).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Next page',exact:true})).toBeTruthy();
 });
 
 it('moves a game created from educator Stories into the matching Lessons library view',async()=>{

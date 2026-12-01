@@ -14,7 +14,7 @@ keras_cache_dir = repo_root / ".keras-cache"
 keras_cache_dir.mkdir(exist_ok=True)
 os.environ.setdefault("KERAS_HOME", str(keras_cache_dir))
 os.environ.setdefault("PYTHONNOUSERSITE", "1")
-os.environ.setdefault("TRANSFORMERS_NO_TF", "1")
+os.environ.setdefault("USE_TF", "0")
 
 from fastapi import FastAPI, Header, HTTPException, File, Form, UploadFile
 from fastapi.responses import Response
@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     inference_concurrency: int = Field(default=1, ge=1, le=4)
     inference_cpu_threads: int = Field(default=2, ge=1, le=8)
     reading_model_path: str = ""
+    english_reading_model_path: str = ""
+    short_a_model_path: Path | None = None
+    pronunciada_cache: Path | None = None
     tts_model_root: Path | None = None
     model_package_root: Path = Path("models/releases")
     inference_timeout_seconds: float = 18
@@ -63,13 +66,19 @@ class Request(BaseModel):
 
 from .translation_requests import TranslationRequests, TranslationBusy
 from .translation_runtime import ModelRuntime
-from .reading import ReadingRuntime, validate_wav, compare_reading
+from .reading import ReadingRuntime, validate_wav
+from .short_a_pronunciation import ShortAPronunciation
+from .pronunciada_practice import PronunciadaPractice
+from .reading_comparison import words
 from .memory import trim_memory
 
 
 settings = Settings()
 runtime: ModelRuntime | None = None
 reading_runtime: ReadingRuntime | None = None
+english_reading_runtime: ReadingRuntime | None = None
+short_a_pronunciation: ShortAPronunciation | None = None
+pronunciada_practice: PronunciadaPractice | None = None
 speech_runtime = None
 semaphore = asyncio.Semaphore(settings.inference_concurrency)
 reload_lock = asyncio.Lock()
@@ -86,6 +95,8 @@ def run_model(kind, function, *args):
             runtime.release_model()
         if kind != 'reading' and reading_runtime is not None:
             reading_runtime.release_model()
+        if kind != 'english_reading' and english_reading_runtime is not None:
+            english_reading_runtime.release_model()
         if kind != 'speech' and speech_runtime is not None:
             speech_runtime.release_model()
         trim_memory()
@@ -97,7 +108,7 @@ def run_model(kind, function, *args):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global runtime, reading_runtime, speech_runtime
+    global runtime, reading_runtime, english_reading_runtime, short_a_pronunciation, pronunciada_practice, speech_runtime
     if settings.model_package_path.exists() or settings.tts_model_root:
         import torch
         torch.set_num_threads(settings.inference_cpu_threads)
@@ -106,21 +117,43 @@ async def lifespan(app: FastAPI):
     try:
         runtime = ModelRuntime(settings.model_package_path)
         logger.info("Translation package verified for this worker.")
-    except FileNotFoundError:
+    except (OSError, ValueError):
         runtime = None
-        logger.warning("No approved model package is mounted.")
+        logger.warning("The approved translation package is missing or could not be verified.")
     if settings.reading_model_path:
         try:
             reading_runtime = ReadingRuntime(settings.reading_model_path)
             logger.info(f"Reading recognition model loaded from: {settings.reading_model_path}")
         except (FileNotFoundError, RuntimeError, ImportError, ValueError) as e:
             logger.warning(f"Reading model is unavailable; recording requests will return 503. Error: {e}")
+    if settings.english_reading_model_path:
+        english_reading_runtime = ReadingRuntime(settings.english_reading_model_path)
+    if settings.short_a_model_path:
+        try:
+            short_a_pronunciation = ShortAPronunciation(settings.short_a_model_path)
+        except Exception:
+            logger.exception("Could not load the optional short-a model. Word recognition is still available.")
+    if settings.pronunciada_cache:
+        model_dir = settings.pronunciada_cache / 'models/zipa-small-crctc-500k'
+        local_files = ('tokens.txt', 'model.int8.emb-enc0-enc1-enc2-enc3-enc4-enc5-final.onnx',
+                       'model.int8.emb-enc0-enc1-enc2-enc3-enc4-enc5-final.onnx.json')
+        if all((model_dir / file).is_file() for file in local_files):
+            try:
+                os.environ.setdefault('PRONUNCIADA_CACHE', str(settings.pronunciada_cache))
+                pronunciada_practice = PronunciadaPractice()
+            except Exception:
+                logger.warning("The optional Pronunciada practice model could not start.")
+        else:
+            logger.warning("Download the Pronunciada model in advance to enable local practice.")
     if settings.tts_model_root:
         from .local_speech import LocalSpeech
         speech_runtime = LocalSpeech(settings.tts_model_root)
     yield
     runtime = None
     reading_runtime = None
+    english_reading_runtime = None
+    short_a_pronunciation = None
+    pronunciada_practice = None
     speech_runtime = None
 
 
@@ -142,10 +175,8 @@ app.add_middleware(
 
 
 def authenticate(key: str | None) -> None:
-    # If no secret is configured, allow all requests (development mode)
     if not settings.inference_shared_secret:
-        return
-    # If secret is configured, require matching key
+        raise HTTPException(status_code=503, detail="Inference authentication is not configured.")
     if key is None or not secrets.compare_digest(key, settings.inference_shared_secret):
         raise HTTPException(status_code=401, detail="Invalid inference credential.")
 
@@ -154,6 +185,8 @@ def authenticate(key: str | None) -> None:
 async def health():
     return {"ready": runtime is not None, "model_version": runtime.manifest["model_version"] if runtime else None,
             "reading_ready": reading_runtime is not None,
+            "short_a_ready": short_a_pronunciation is not None,
+            "pronunciada_practice_ready": pronunciada_practice is not None,
             "tts_ready": speech_runtime is not None}
 
 
@@ -232,19 +265,34 @@ async def run_bounded(function, *args, timeout=None, queue_timeout=2):
 @app.post("/v1/ai/reading")
 async def recognize(expected_text: str = Form(..., min_length=1, max_length=300),
                     language: str = Form(...), audio: UploadFile = File(...),
+                    clip_breaks: str | None = Form(None, max_length=80),
+                    adventure_step_id: str | None = Form(None, max_length=120),
+                    word_practice: bool = Form(False),
                     x_inference_key: str | None = Header(default=None)):
     authenticate(x_inference_key)
     if language not in {"en", "fil"}:
         raise HTTPException(status_code=422, detail="Choose English or Filipino.")
-    if reading_runtime is None:
+    if word_practice and (adventure_step_id or clip_breaks or len(words(expected_text)) != 1):
+        raise HTTPException(status_code=422, detail="Choose one word to practice.")
+    use_english_model = language == "en" and english_reading_runtime is not None
+    recognizer = english_reading_runtime if use_english_model else reading_runtime
+    if recognizer is None:
         raise HTTPException(status_code=503, detail="The reading recognition model is not installed.")
     try:
         data = await audio.read(1_500_001)
         validate_wav(data)
-        recognition = await run_bounded(
-            run_model, "reading", reading_runtime.recognize_with_details, data, language, timeout=60, queue_timeout=6,
+        mode = "english_reading" if use_english_model else "reading"
+        if word_practice and language == "en" and pronunciada_practice is not None:
+            return await run_bounded(
+                run_model, mode, recognizer.check_word_practice, data, expected_text,
+                short_a_pronunciation, pronunciada_practice, timeout=60, queue_timeout=6,
+            )
+        return await run_bounded(
+            run_model, mode, recognizer.check,
+            data, expected_text, language, clip_breaks,
+            short_a_pronunciation if adventure_step_id or word_practice else None,
+            timeout=60, queue_timeout=6,
         )
-        return compare_reading(expected_text, recognition.transcript, unclear=recognition.unclear)
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     finally:

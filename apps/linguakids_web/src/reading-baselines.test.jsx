@@ -13,12 +13,12 @@ it('scopes source records to the visible classroom and never treats them as quiz
  expect(baselineValue({...data,story_number:null},'comprehension_correct')).toBe('Not administered');
  expect(baselineValue(data,'rhymes')).toBe('Not administered');
 });
-it('preserves source labels, flags and missing values without changing English placement',()=>{
+it('preserves source labels, flags and missing values independently of English assessments',()=>{
  render(<StudentBaselines child={child} records={[record]}/>);
  expect(screen.getByText('High Emerging Reader')).toBeTruthy();
  expect(screen.getByText('22 / 30')).toBeTruthy();
  expect(screen.getByText('67 s')).toBeTruthy();
- expect(screen.getByText(/English placement: awaiting/)).toBeTruthy();
+ expect(screen.getByText('No separate English assessment recorded yet.')).toBeTruthy();
  expect(screen.getByText(/Comprehension was not recorded/)).toBeTruthy();
  expect(screen.getByText(/10 automatic rhyme credits/)).toBeTruthy();
 });
@@ -30,4 +30,15 @@ it('filters and paginates source rows and opens the correct student record',()=>
  expect(screen.getByText('Page 2 of 3')).toBeTruthy();fireEvent.click(screen.getByText('Learner 10'));expect(onStudent).toHaveBeenCalledWith(students[10]);
  fireEvent.change(screen.getByPlaceholderText('Search student names'),{target:{value:'Learner 20'}});
  expect(screen.getByText('Page 1 of 1')).toBeTruthy();expect(screen.getByText('1 assessment records')).toBeTruthy();
+});
+
+it('shows the imported school reading label without creating a score or assuming its language',()=>{
+ const label={id:'label',kind:'school_reading_profile',data:{child_id:child.id,language:null,reading_profile:'Instructional',source_title:'School reading list',source_notes:'Check the spelling on the school roster.'}};
+ render(<StudentBaselines child={child} records={[label]}/>);
+ expect(screen.getByText('Instructional')).toBeTruthy();
+ expect(screen.getByText('Language unspecified')).toBeTruthy();
+ expect(screen.getByText('Check the spelling on the school roster.')).toBeTruthy();
+ expect(screen.queryByText('Part 1 · Foundational reading')).toBeNull();
+ const exported=baselineExport(baselineRows([label],[child]))[1];
+ expect(exported.slice(6,20)).toEqual(Array(14).fill(''));
 });

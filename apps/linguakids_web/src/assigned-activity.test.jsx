@@ -15,7 +15,8 @@ it("opens the mission editor from a library material without starting or skippin
   const repository = createPreviewRepository();
   await repository.enterPreview("educator");
   render(<App repository={repository} />);
-  fireEvent.click(await screen.findByRole('link',{name:'Place in missions',exact:true}));
+  const lesson = await screen.findByRole('heading',{name:'A little seed, a big discovery',exact:true});
+  fireEvent.click(within(lesson.closest('article')).getByRole('link',{name:'Place in missions',exact:true}));
   await screen.findByRole('heading',{name:'Missions',level:1});
   expect(window.location.hash).toBe('#/workspace/journey?view=levels&grade=1&material=preview-lesson');
   expect(sessionStorage.getItem('linguakids.react.child')).toBeNull();

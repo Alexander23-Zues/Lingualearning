@@ -1,7 +1,7 @@
 """Loopback-only field collection. SQLite is the authority; never contacts cloud services."""
 from __future__ import annotations
-import argparse,base64,csv,hashlib,hmac,http.cookies,io,json,os,secrets,sqlite3,threading,time,uuid,wave,zipfile
-from datetime import datetime,timezone
+import argparse,base64,csv,hashlib,hmac,http.cookies,io,json,os,secrets,sqlite3,sys,threading,time,uuid,wave,zipfile
+from datetime import datetime,timedelta,timezone
 from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse,unquote
@@ -9,9 +9,20 @@ import urllib.request,urllib.error
 import re,unicodedata,difflib
 from urllib.parse import parse_qs
 from contextlib import contextmanager,closing
-from adventure_learning import Adventure
+from adventure_learning import Adventure, mission_game_pairs
 from email.parser import BytesParser
 from email.policy import default as email_policy
+
+# Prepared collections carry a copy of the validator next to this script.
+# When launched from the source tree, import the shared validator from its package.
+if not Path(__file__).with_name('language_check.py').is_file():
+    sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+
+MANILA = timezone(timedelta(hours=8))
+DAILY_SENTENCES = 10
+
+def translation_practice_day():
+    return datetime.now(MANILA).date().isoformat()
 
 def now():return datetime.now(timezone.utc).isoformat()
 def uid():return str(uuid.uuid4())
@@ -21,6 +32,25 @@ class CollectionError(Exception):
 def require(value,message,status=400):
     if not value:raise CollectionError(message,status)
 def clean(data):return {k:v for k,v in data.items() if 'token' not in k.lower() and 'password' not in k.lower()}
+
+
+def validate_translation_input(data):
+    require(isinstance(data, dict), 'Enter text and choose a translation direction.', 422)
+    text = data.get('text')
+    direction = data.get('source_language'), data.get('target_language')
+    require(direction in (('en', 'fil'), ('fil', 'en')), 'Choose English and Filipino in opposite directions.', 422)
+    require(isinstance(text, str) and 1 <= len(text.strip()) <= 300, 'Enter 1–300 characters to translate.', 422)
+    try:
+        if Path(__file__).with_name('language_check.py').is_file():
+            from language_check import assert_source_language
+        else:
+            from services.api.app.language_check import assert_source_language
+        assert_source_language(text, direction[0])
+    except ValueError as error:
+        raise CollectionError(str(error), 422) from error
+    except ImportError as error:
+        raise CollectionError('Start the offline app with the configured AI runtime to validate the source language.', 503) from error
+
 
 class Store:
     def __init__(self,path):
@@ -54,6 +84,24 @@ class Store:
         with self.connect() as db:
             row=db.execute('select value from state where id=1').fetchone();require(row,'Prepare the offline collection while online first.',503);return json.loads(row[0])
     def event(self,db,kind,payload,event_id=None):db.execute('insert or ignore into events values(?,?,?,?)',(event_id or uid(),kind,dump(clean(payload)),now()))
+    def translation_history(self,adult):
+        self.session(adult,unlocked=True)
+        with self.connect() as db:
+            rows = db.execute('''select id,at,payload from events where kind='ai_result'
+                and json_extract(payload,'$.operation')='/v1/translation'
+                and json_type(payload,'$.input.save_history')='true'
+                and json_type(payload,'$.input.text')='text'
+                and json_type(payload,'$.result.translation')='text'
+                order by at desc,id desc limit 50''').fetchall()
+        history = []
+        for row in rows:
+            event = json.loads(row['payload'])
+            source = event['input']
+            history.append({'id':row['id'],'created_at':row['at'],'source_text':source['text'],
+                            'translation':event['result']['translation'],'model_version':source.get('model_version'),
+                            'source_language':source.get('source_language'),'target_language':source.get('target_language')})
+        return history
+
     def login(self,email,password):
         profile=self.setting('profile');secret=self.setting('password');require(profile and secret,'Prepare this laptop first.',503)
         require(profile.get('status')!='suspended','This prepared account has been retired. Register your assigned-grade teacher account online.',403)
@@ -85,7 +133,7 @@ class Store:
         self.session(adult,unlocked=True);profile=self.setting('profile')
         if name=='claim_initial_administrator' or name=='record_account_event':return None
         if name=='workspace_snapshot':return self.snapshot()
-        if name in ['educator_adventure','educator_adventure_progress','save_adventure','approve_adventure_reading','educator_placement','confirm_adventure_placement']:return self.adventure_rpc(name,p,adult=adult)
+        if name in ['educator_adventure','educator_adventure_progress','save_adventure','approve_adventure_reading','educator_placement','confirm_adventure_placement','educator_reading_words','review_reading_word','educator_reading_review']:return self.adventure_rpc(name,p,adult=adult)
         with self.lock,self.connect() as db:
             state=json.loads(db.execute('select value from state where id=1').fetchone()[0]);result=None
             if name=='learning_material_editor':
@@ -158,18 +206,33 @@ class Store:
                 materials=engine.materials(child['grade_level']);attempts=[a for a in state['attempts'] if a['child_id']==child['id']]
                 result={'child':clean(child),'materials':materials,'attempts':attempts,'stars':sum(a.get('stars',0) for a in attempts),'badges':[],'saved_vocabulary':child.get('saved_vocabulary',[]),'adventure':engine.progress(child)}
                 result['rewards']=reward_summary(engine,child,include_board=True)
+                result['distinct_game_rounds'] = True
             elif name=='educator_adventure':result=engine.path(p['p_grade'])
             elif name=='student_mission_rewards':
                 from mission_rewards import reward_summary
                 result=reward_summary(engine,child,include_board=True)
             elif name=='educator_adventure_progress':result=engine.teacher_progress(p['p_grade'])
+            elif name=='educator_reading_words':
+                require(adult,'Sign in as the classroom educator.',403)
+                return engine.reading_word_report(p['p_grade'],p.get('p_search',''),p.get('p_offset',0),p.get('p_confirmed_only',False))
+            elif name=='educator_reading_review':
+                require(adult and profile['role']=='educator' and profile['status']=='active','Assigned educator required.',403)
+                target=next((child for child in state['children'] if child['id']==p['p_child_id'] and child.get('active')
+                             and child['adult_id']==profile['id'] and child['grade_level'] in profile['grade_levels']),None)
+                require(target,'Choose a learner in your assigned classroom.',403)
+                return engine.review_parts(target,p['p_step_id'])
+            elif name=='review_reading_word':
+                require(adult,'Sign in as the classroom educator.',403)
+                result=engine.review_reading_word(p['p_child_id'],p['p_word'],p['p_revision'],p['p_observed_issue'])
             elif name=='save_adventure':result=engine.save(p['p_grade'],p['p_revision'],p['p_stages']);self.event(db,name,{'grade':p['p_grade'],'revision':result['revision']})
             elif name in ['educator_placement','confirm_adventure_placement']:
                 target=next((c for c in state['children'] if c['id']==p['p_child_id'] and c.get('adult_id')==profile['id'] and c['grade_level'] in profile['grade_levels']),None);require(target,'Choose your assigned learner.',403)
                 if name=='confirm_adventure_placement':
-                    result=engine.confirm_placement(target,p['p_evidence_id'],p['p_stage_id'],p['p_revision'],p['p_reason']);self.event(db,name,clean(p))
-                else:result={'placement':engine.data.get('placements',{}).get(target['id']),'has_started':engine.has_started(target['id']),'adventure':engine.progress(target)}
-            elif name=='student_choose_adventure_start':result=engine.choose_start(child,p['p_stage_id'],p['p_revision'])
+                    raise CollectionError('New learners start with the tutorial. English assessments are saved in the learner record.',403)
+                result={'placement':engine.data.get('placements',{}).get(target['id']),'has_started':engine.has_started(target['id']),'adventure':engine.progress(target)}
+            elif name=='student_choose_adventure_start':
+                raise CollectionError('New learners start with the tutorial.',403)
+            elif name=='student_complete_tutorial':result=engine.complete_tutorial(child)
             elif name=='approve_adventure_reading':
                 child=next((c for c in state['children'] if c['id']==p['p_child_id'] and c.get('active')),None)
                 require(child and child['grade_level'] in profile['grade_levels'],'Choose your own learner.',403)
@@ -190,13 +253,68 @@ class Store:
                 step=next((s for stage in engine.path(child['grade_level'])['stages'] for s in stage['steps'] if s['id']==p['p_step_id']),None);require(step,'Adventure step unavailable.',409)
                 result=engine.record_result(child,step,old)
             else:
-                step=engine.current(child,p['p_step_id'],p['p_revision']);engine.validate_completion(child,step)
-                result=self.student_rpc('student_complete_material',{'p_token':p['p_token'],'p_material_id':step['material_id'],'p_version':step['material_version'],'p_submission_id':p['p_submission_id'],'p_answers':p['p_answers']},_guided=True,_step=step,_revision=p['p_revision'])
+                step = engine.current(child, p['p_step_id'], p['p_revision'])
+                engine.validate_completion(child, step, p.get('p_answers'))
+                stage = next(stage for stage in engine.path(child['grade_level'])['stages']
+                             if any(item['id'] == step['id'] for item in stage['steps']))
+                result = self.student_rpc('student_complete_material', {
+                    'p_token': p['p_token'], 'p_material_id': step['material_id'],
+                    'p_version': step['material_version'], 'p_submission_id': p['p_submission_id'],
+                    'p_answers': p['p_answers'],
+                }, _guided=True, _step=step, _stage=stage, _revision=p['p_revision'])
                 state=self.snapshot();engine=Adventure(state,profile,require);result=engine.record_result(child,step,result)
             with self.connect() as db:db.execute('update state set value=? where id=1',(dump(state),))
         self.safe_backup();return result
-    def student_rpc(self,name,p,_guided=False,_step=None,_revision=None):
-        if name in ['student_adventure_state','student_choose_adventure_start','student_mission_rewards']:return self.adventure_rpc(name,p,student=p.get('p_token'))
+    def student_translation_daily(self, params):
+        session = self.session(params.get('p_token'), 'child')
+        with self.lock, self.connect() as db:
+            state = json.loads(db.execute('select value from state where id=1').fetchone()[0])
+            child = next((item for item in state['children']
+                          if item['id'] == session['child'] and item.get('active')), None)
+            require(child, 'Reopen this learner.', 403)
+            day = translation_practice_day()
+            days = state.setdefault('translation_practice', {}).setdefault(child['id'], {})
+            starts = state.setdefault('translation_practice_starts', {})
+            is_new_start = child['id'] not in starts
+            if is_new_start:
+                previous_day = min(days, default=None)
+                starts[child['id']] = {
+                    'first_day': previous_day or day,
+                    'sequence_start_day': None if previous_day else day,
+                }
+            progress = days.get(day)
+            sequence_start = starts[child['id']]['sequence_start_day']
+            requested_version = params.get('p_exercise_version', 1)
+            completed = progress['completed'] if progress else 0
+            if progress:
+                progress.setdefault('exercise_version', 1)
+                progress.setdefault('exercise_sequence_start_day', sequence_start)
+            position = params.get('p_position')
+            write = (params.get('p_day') == day and type(position) is int
+                     and position == completed + 1 and position <= DAILY_SENTENCES
+                     and type(requested_version) is int and requested_version in (1, 2)
+                     and (not progress or requested_version == progress['exercise_version']))
+            if write:
+                if not progress:
+                    progress = {'grade_level': child['grade_level'], 'exercise_version': requested_version,
+                                'exercise_sequence_start_day': sequence_start}
+                progress['completed'] = position
+                days[day] = progress
+            if not progress:
+                progress = {'grade_level': child['grade_level'], 'completed': 0, 'exercise_version': 2,
+                            'exercise_sequence_start_day': sequence_start}
+            if is_new_start or write:
+                db.execute('update state set value=? where id=1', (dump(state),))
+            earned = sorted((date for date, record in days.items() if record['completed'] == DAILY_SENTENCES),
+                            reverse=True)
+            result = {'day': day, **starts[child['id']], **progress, 'earned_days': len(earned), 'recent_days': earned[:7]}
+        if is_new_start or write:
+            self.safe_backup()
+        return result
+
+    def student_rpc(self,name,p,_guided=False,_step=None,_stage=None,_revision=None):
+        if name == 'student_translation_daily': return self.student_translation_daily(p)
+        if name in ['student_adventure_state','student_complete_tutorial','student_choose_adventure_start','student_mission_rewards']:return self.adventure_rpc(name,p,student=p.get('p_token'))
         if name=='student_adventure_complete':return self.adventure_complete(p)
         session=self.session(p.get('p_token'),'child');state=self.snapshot();child=next((c for c in state['children'] if c['id']==session['child'] and c.get('active')),None);require(child,'Reopen this learner.',403)
         if name=='close_child_session':
@@ -223,14 +341,29 @@ class Store:
                     require(set(answers)=={q['id'] for q in m['body']['questions']} and all(answers[q['id']] in {o['id'] for o in q['options']} for q in m['body']['questions']),'Answer every quiz question.')
                     total=len(m['body']['questions']);correct=sum(answers.get(q)==a for q,a in key.items()) if key else None
                 elif m['kind']=='game':
-                    pairs=m['body'].get('pairs',[]);require(pairs and all(answers.get(pair['en'])==pair['fil'] for pair in pairs),'Finish each word pair.');total=len(pairs);correct=total
+                    pairs = m['body'].get('pairs', [])
+                    if _guided:
+                        pairs = mission_game_pairs(pairs, _stage['steps'], _step)
+                    require(pairs and all(answers.get(pair['en']) == pair['fil'] for pair in pairs), 'Finish each word pair.')
+                    total = correct = len(pairs)
                 else:total=correct=1
                 stars=0 if correct is None else (3 if correct==total else 2 if correct*2>=total else 1) if m['kind']=='quiz' else 2 if m['kind']=='game' else 1
                 if any(r['child_id']==child['id'] and r['material_id']==m['id'] and r['material_version']==m['version'] for r in state['attempts']):stars=0
                 result={'id':uid(),'submission_id':p['p_submission_id'],'child_id':child['id'],'material_id':m['id'],'material_version':m['version'],'material_title':m['title'],'grade_level':m['grade_level'],'quiz_number':m.get('quiz_number'),'activity_kind':m['kind'],'correct_count':correct,'total_count':total,'stars':stars,'completed_at':now(),'answers':answers,'storage':'local_collection','assessment_type':'pending_online_scoring' if correct is None else 'quiz_score' if m['kind']=='quiz' else 'activity_completion'}
                 if _guided:
                     result['adventure_step_id']=_step['id'];result['adventure_revision']=_revision
-                    result['stage_id']=next(s['id'] for s in Adventure(state,self.setting('profile'),require).path(child['grade_level'])['stages'] if any(item['id']==_step['id'] for item in s['steps']))
+                    result['stage_id']=_stage['id']
+                if m['kind']=='quiz' and key:
+                    detective=m['body'].get('meaning_detective')
+                    skills=detective.get('skills') if isinstance(detective,dict) else None
+                    if isinstance(skills,dict):
+                        checked=[{'skill':skill,'correct':answers[question]==key[question]}
+                                 for question,skill in sorted(skills.items())
+                                 if skill in ('detail','purpose','evidence','inference') and question in key and question in answers]
+                        if checked:result['meaning_detective']=checked
+                if m['kind']=='quiz':
+                    revision=m['body'].get('quiz_application_revision',0)
+                    result['quiz_application_revision']=revision if type(revision) is int and revision>0 else 0
                 result['material_snapshot']={k:v for k,v in m.items() if k!='owner_id'}
                 result['question_responses']=[{'question_id':q['id'],'prompt':q['prompt'],'selected_option_id':answers[q['id']],'selected_option_text':next(o['text'] for o in q['options'] if o['id']==answers[q['id']]),'correct':answers[q['id']]==key[q['id']] if key else None} for q in m['body']['questions']] if m['kind']=='quiz' else []
                 state['attempts'].append(result)
@@ -268,6 +401,10 @@ class Store:
                 raw=content.encode('utf-8') if isinstance(content,str) else content;archive.writestr(name,raw);manifest[name]={'bytes':len(raw),'sha256':hashlib.sha256(raw).hexdigest()}
             recordings=[dict(r) for r in db.execute('select * from recordings')]
             collected={'format':'linguakids-field-collection-v2','account_id':self.setting('profile')['id'],'package_id':self.setting('package_id') or self.setting('device_id'),'exported_at':now(),'device_id':self.setting('device_id'),'students':state['children'],'attempts':state['attempts'],'materials_created':[m for m in state['materials'] if m.get('owner_id')==self.setting('profile')['id']],'classroom_records':state['records'],'adventure':state.get('adventure',{}),'drafts':[json.loads(r[0]) for r in db.execute('select payload from drafts')],'notes':[json.loads(r[0]) for r in db.execute('select payload from notes')],'events':[dict(r) for r in db.execute('select * from events')],'recordings':[{**json.loads(r['metadata']),'sha256':r['sha256'],'saved_at':r['at'],'file':'audio/'+r['id']+'.wav'} for r in recordings]}
+            for key in ('translation_practice', 'translation_practice_starts'):
+                records = state.get(key, {})
+                collected[key] = {child['id']: records[child['id']] for child in collected['students']
+                                  if child['id'] in records}
             add('collection.json',json.dumps(collected,ensure_ascii=False,indent=2))
             def sheet(name,rows,fields):
                 out=io.StringIO(newline='');writer=csv.writer(out);writer.writerow(fields)
@@ -312,6 +449,7 @@ def handler_for(store,web,ai=None):
                 self.guard();path=urlparse(self.path).path;adult=self.tokens()
                 if path=='/config.json':return self.send({'LOCAL_COLLECTION':True,'capture_audio':True,'COLLECTION_ACCOUNT_ID':store.setting('profile')['id']})
                 if path=='/health':return self.send({'app':'linguakids-offline-collection','status':'ok','storage':'sqlite','cloud_required':False,'database':str(store.path.resolve())})
+                if path=='/v1/ai/history':return self.send(store.translation_history(adult))
                 if path=='/collection/session':
                     try:store.session(adult);return self.send({'session':{'user':{'id':store.setting('profile')['id']}},'recovery':False})
                     except CollectionError:return self.send({'session':None,'recovery':False})
@@ -333,10 +471,15 @@ def handler_for(store,web,ai=None):
                 if path=='/collection/stats':store.session(adult,unlocked=True);return self.send(store.stats())
                 if path=='/v1/offline/recordings':
                     store.session(adult,unlocked=True);query=parse_qs(urlparse(self.path).query);child_id=query.get('child_id',[''])[0];offset=int(query.get('offset',['0'])[0])
+                    step_id=query.get('step_id',[''])[0]
                     child=next((c for c in store.snapshot()['children'] if c['id']==child_id and c.get('adult_id')==store.setting('profile')['id'] and c['grade_level'] in store.setting('profile')['grade_levels']),None)
-                    require(child,'Choose a learner in your assigned classroom.',403);require(0<=offset,'Invalid page.')
+                    require(child,'Choose a learner in your assigned classroom.',403);require(0<=offset and len(step_id)<=180,'Invalid recording filter.')
                     with store.connect() as db:rows=[dict(r) for r in db.execute('select id,metadata,sha256,at from recordings order by at desc')]
-                    items=[{**json.loads(r['metadata']),'id':r['id'],'sha256':r['sha256'],'saved_at':r['at'],'playable':True,'archive_id':'local'} for r in rows if json.loads(r['metadata']).get('child_id')==child_id]
+                    items=[]
+                    for row in rows:
+                        metadata=json.loads(row['metadata'])
+                        if metadata.get('child_id')==child_id and (not step_id or metadata.get('adventure_step_id')==step_id):
+                            items.append({**metadata,'id':row['id'],'sha256':row['sha256'],'saved_at':row['at'],'playable':True,'archive_id':'local'})
                     return self.send({'items':items[offset:offset+30],'next_offset':offset+30 if len(items)>offset+30 else None})
                 if path=='/collection/export':
                     store.session(adult,unlocked=True);raw,name=store.export();return self.send(raw,content_type='application/zip',headers={'Content-Disposition':'attachment; filename="'+name+'"'})
@@ -357,14 +500,26 @@ def handler_for(store,web,ai=None):
                     data=json.loads(base64.b64decode(self.headers.get('X-LinguaKids-Meta','')).decode());data['id']=path.rsplit('/',1)[1]
                     return self.send(store.capture('recording',data,adult,self.headers.get('X-Student-Token'),raw))
                 if path.startswith('/v1/'):
-                    child=self.headers.get('X-Student-Token');store.allowed(adult,child)
+                    child=self.headers.get('X-Student-Token')
+                    student_translation=path=='/v1/student-translation'
+                    teacher_translation=path=='/v1/translation'
+                    if teacher_translation:
+                        store.session(adult,unlocked=True)
+                    else:
+                        store.allowed(None if student_translation else adult,child)
                     require(ai,'Audio/data are saved locally. The local AI service is not configured; no result was invented.',503)
-                    if path in ['/v1/ai/jobs','/v1/ai/history']:return self.send([])
-                    target='/v1/ai/reading' if path=='/v1/ai/student-reading' else path
+                    if path=='/v1/ai/jobs':return self.send([])
+                    target={'/v1/ai/student-reading':'/v1/ai/reading','/v1/student-translation':'/v1/translation'}.get(path,path)
                     require(target in ['/v1/ai/reading','/v1/ai/speak','/v1/translation'],'This online operation is unavailable in collection mode.',503)
                     if target=='/v1/ai/speak':require(ai.get('speech_ready'),'Recording is available. This laptop has no offline natural-voice model configured.',503)
-                    if target=='/v1/translation':
-                        obj=json.loads(raw);obj.update(model_version=ai.get('model_version','local-offline'));raw=dump(obj).encode();target='/translate'
+                    if student_translation or teacher_translation:
+                        obj = json.loads(raw)
+                        validate_translation_input(obj)
+                        model_version=ai.get('model_version','local-offline')
+                        payload={'text':obj['text'].strip(),'source_language':obj['source_language'],
+                                 'target_language':obj['target_language'],'model_version':model_version}
+                        raw = dump(payload).encode()
+                        target = '/translate'
                     reading_context=None
                     if path=='/v1/ai/student-reading':
                         message=BytesParser(policy=email_policy).parsebytes(('Content-Type: '+self.headers.get('Content-Type','')+'\r\nMIME-Version: 1.0\r\n\r\n').encode()+raw)
@@ -375,17 +530,38 @@ def handler_for(store,web,ai=None):
                             require(fields.get('language')=='en' and fields.get('expected_text','').strip()==canonical['text'],'Read the English story part shown in your current adventure.',409)
                     headers={'Content-Type':self.headers.get('Content-Type','application/json'),'X-Inference-Key':ai['secret']}
                     try:
-                        req=urllib.request.Request('http://127.0.0.1:8003'+target,data=raw,headers=headers)
+                        port = ai.get('inference_port', 8003)
+                        require(type(port) is int and 1024 <= port <= 65535, 'The local AI port is invalid.', 503)
+                        req=urllib.request.Request(f'http://127.0.0.1:{port}'+target,data=raw,headers=headers)
                         with urllib.request.urlopen(req,timeout=65) as response:
                             result=response.read();kind=response.headers.get_content_type()
                         if kind=='application/json':
                             value=json.loads(result)
+                            if student_translation or teacher_translation:
+                                value.update(model_version=model_version)
+                                if teacher_translation and obj.get('save_history') is True:
+                                    with store.connect() as db:
+                                        store.event(db,'ai_result',{'operation':path,'input':{**payload,'save_history':True},'result':value})
+                                    store.safe_backup()
+                                return self.send(value)
                             if reading_context:value['adventure_evidence']=store.adventure_rpc('adventure_record_reading',{**reading_context,'result':value},student=child)
                             original=clean(json.loads(raw)) if self.headers.get('Content-Type','').startswith('application/json') else None
                             with store.connect() as db:store.event(db,'ai_result',{'operation':path,'input':original,'result':value,'recording_id':self.headers.get('X-Recording-Id'),'child_id':store.allowed(adult,child)})
                             return self.send(value)
                         return self.send(result,content_type=kind)
-                    except urllib.error.HTTPError as e:raise CollectionError('Recording/input remains saved locally. The local AI model could not process this request.',503) from e
+                    except urllib.error.HTTPError as e:
+                        if e.code == 422:
+                            message = 'Check the input format and try again.'
+                            try:
+                                detail = json.loads(e.read(8192)).get('detail')
+                                if isinstance(detail, str) and detail:
+                                    message = detail
+                            except (ValueError, AttributeError):
+                                pass
+                            raise CollectionError(message, 422) from e
+                        if e.code in (429, 504):
+                            raise CollectionError('The local AI is busy. Try again in a moment.', e.code) from e
+                        raise CollectionError('Recording/input remains saved locally. The local AI model could not process this request.',503) from e
                     except (urllib.error.URLError,TimeoutError):raise CollectionError('Recording/input remains saved locally. Start the local AI service or check it later.',503)
                 data=json.loads(raw or b'{}')
                 if path=='/collection/login':

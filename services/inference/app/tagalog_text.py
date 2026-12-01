@@ -4,6 +4,7 @@ import unicodedata
 
 
 _REPLACEMENTS = (
+    (r"\bbukas[-‐‑]palad\b", "mapagbigay"),
     (r"\b(?:masyadong|sobrang|napaka\s*)\s*(?:approachable|approchable)\b", "napakadaling lapitan"),
     (r"\b(?:approachable|approchable)\b", "madaling lapitan"),
     (r"\b(?:[’']?yang|iyang)\s+(babae|lalaki|tao)\s+na\s*(?:yan|iyan)\b",
@@ -33,7 +34,7 @@ _COUNTED_ITEMS = re.compile(
 
 def _number_linker(number: str) -> str:
     number = number.lower()
-    if number.endswith("m"):
+    if number.endswith(("m", "t")):
         return f"{number} na"
     return f"{number}ng"
 

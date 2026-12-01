@@ -18,6 +18,9 @@ export function OnlineBackupTransfer(){
  {result&&<Notice><strong>{uiText('Private backup saved.')}</strong><p>{uiText('New students: {0} · New activity results: {1} · Audio recordings retained: {2}',[result.students_added_this_transfer||0,result.activities_added_this_transfer||0,result.recordings_preserved||0])}</p>
  <p>{uiText('Items needing review: {0} · Existing profile edits in the archive: {1}',[result.items_needing_review||0,result.existing_profile_edits_in_archive||0])}</p>
  <p>{uiText('Reading baselines transferred: {0}',[result.reading_baselines_transferred||0])}</p>
+ {!!(result.translation_practice_days_transferred||result.translation_practice_starts_transferred)&&
+  <p>{uiText('{0} daily translation practice days transferred · {1} first visit dates restored',
+    [result.translation_practice_days_transferred||0,result.translation_practice_starts_transferred||0])}</p>}
  <p>{uiText('Guided mission responses checked: {0}',[result.guided_responses_checked||0])}</p>
  {!!result.pending_details?.length&&<details><summary>{uiText('Transfer review details')}</summary><ul>{result.pending_details.slice(0,20).map((item,index)=><li key={index}>{item.reason}</li>)}</ul></details>}
  {!!result.items_needing_review&&<p>{uiText('Transfer the same file again to continue a large collection. Changed or unavailable activities stay in the private backup for manual review.')}</p>}</Notice>}

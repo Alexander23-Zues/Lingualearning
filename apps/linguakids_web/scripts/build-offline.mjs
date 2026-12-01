@@ -13,6 +13,8 @@ const paths = new Set([
   "icons/apple-touch-icon.png",
   // The story reader uses this atlas. The other illustrations belong to the online workspace.
   "assets/animal-story-atlas.png",
+  // Word Garden is also available from the download-only library.
+  ...["garden", "cap", "map", "bag", "cat", "dog", "bird", "fish", "turtle"].map(name => `assets/adventure/mission-art/${name}.webp`),
   "assets/Baloo2-Variable.ttf",
 ]);
 const visited = new Set();

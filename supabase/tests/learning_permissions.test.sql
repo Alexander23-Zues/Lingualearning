@@ -11,8 +11,8 @@ begin
   begin
     if exists(select 1 from auth.users where id in(teacher_a,teacher_b)) then raise exception 'Reserved fixture identifiers are already in use'; end if;
     insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data) values
-      (teacher_a,'learning-fixture-a@example.invalid',now(),'{"name":"Fixture Adult A","role":"administrator"}'),
-      (teacher_b,'learning-fixture-b@example.invalid',now(),'{"name":"Fixture Adult B"}');
+      (teacher_a,'learning-fixture-a@example.invalid',now(),'{"name":"Fixture Adult A","role":"administrator","school_name":"Synthetic School","grade_levels":[1]}'),
+      (teacher_b,'learning-fixture-b@example.invalid',now(),'{"name":"Fixture Adult B","school_name":"Synthetic School","grade_levels":[1]}');
     if exists(select 1 from public.profiles where id=teacher_a and role<>'educator') then raise exception 'Signup metadata selected a privileged role'; end if;
     perform set_config('request.jwt.claim.sub',teacher_a::text,true);
     perform set_config('request.jwt.claim.role','authenticated',true);
@@ -26,7 +26,7 @@ begin
     denied:=false;
     begin perform public.save_learning_material(material,material_data||'{"status":"published"}');exception when insufficient_privilege then denied:=true;end;
     if not denied then raise exception 'An educator published content globally without administrator review'; end if;
-    record_id:=public.save_workspace_record(null,'{"kind":"plan","title":"Fixture private teaching plan","data":{"details":"Fixture only"},"status":"published"}');
+    record_id:=public.save_workspace_record(null,'{"kind":"plan","title":"Fixture private teaching plan","data":{"grade_level":1,"details":"Fixture only"},"status":"published"}');
     profile_data:='{"nickname":"Fixture Fox","avatar_key":"owl","grade_level":1,"learning_level":"beginner","preferences":{"language":"bilingual","sound":false,"reduced_motion":true}}';
     child_a:=public.save_child_profile(null,profile_data);
     foreach forbidden in array array['email','exact_birth_date','address','phone_number','photograph','pin'] loop

@@ -31,12 +31,14 @@ it('shows removable filters while their controls are collapsed and clears the st
   expect(screen.queryByRole('group',{name:'Active material filters'})).toBe(null);
 });
 it('recovers from an empty filtered list without changing any teaching material',async()=>{
-  const {rpc}=await mount('/workspace/resources?type=lesson');
+  const {rpc,repository}=await mount('/workspace/resources?type=lesson');
+  const total=(await repository.snapshot()).materials.filter(material=>material.kind==='lesson').length;
   fireEvent.change(screen.getByRole('searchbox',{name:'Search',exact:true}),{target:{value:'missing lesson xyz'}});
   await screen.findByRole('heading',{name:'No matching materials'});
   fireEvent.click(screen.getByRole('button',{name:'Clear filters',exact:true}));
   expect(screen.getByRole('searchbox',{name:'Search',exact:true}).value).toBe('');
-  expect(document.querySelectorAll('.material-card')).toHaveLength(1);
+  expect(screen.getByRole('heading',{name:'A little seed, a big discovery',exact:true})).toBeTruthy();
+  expect(screen.getByText(`${total} materials`,{selector:'.result-count'})).toBeTruthy();
   expect(rpc.mock.calls.some(([name])=>/save|review|delete/.test(name))).toBe(false);
 });
 it('paginates educator materials and trims search whitespace while resetting to the matching page',async()=>{
@@ -73,7 +75,8 @@ it('explains student visibility as the educator changes settings and keeps publi
 });
 it('preserves review notes through preview and submits only an explicitly chosen decision',async()=>{
   const {rpc}=await mount('/workspace/resources?type=quiz');
-  fireEvent.click(screen.getByRole('button',{name:'Review',exact:true}));
+  const quiz=screen.getByRole('heading',{name:'Quiz 1 · Words we discovered',exact:true}).closest('article');
+  fireEvent.click(within(quiz).getByRole('button',{name:'Review',exact:true}));
   const review=screen.getByRole('dialog');
   expect(within(review).getByRole('button',{name:'Save review'}).disabled).toBe(true);
   fireEvent.change(within(review).getByRole('textbox',{name:'Review notes'}),{target:{value:'Please improve the examples.'}});
@@ -85,13 +88,13 @@ it('preserves review notes through preview and submits only an explicitly chosen
   fireEvent.change(within(review).getByRole('combobox',{name:'Decision'}),{target:{value:'draft'}});
   fireEvent.submit(within(review).getByRole('button',{name:'Save review'}).closest('form'));
   await waitFor(()=>expect(screen.queryByRole('dialog')).toBe(null));
-  expect(rpc.mock.calls.find(([name])=>name==='review_learning_material')[1]).toMatchObject({p_decision:'draft',p_notes:'Please improve the examples.'});
+  expect(rpc.mock.calls.find(([name])=>name==='review_learning_material')[1]).toMatchObject({p_id:'preview-quiz',p_decision:'draft',p_notes:'Please improve the examples.'});
 });
 it('keeps the last loaded material after a failed refresh and lets the educator retry',async()=>{
   const {repository}=await mount('/workspace/lessons','educator');
   const snapshot=await repository.snapshot();
   repository.snapshot=vi.fn().mockRejectedValueOnce(new Error('Connection interrupted')).mockResolvedValue(snapshot);
-  fireEvent.click(screen.getByRole('button',{name:/^Favorite /}));
+  fireEvent.click(screen.getByRole('button',{name:'Favorite A little seed, a big discovery',exact:true}));
   await screen.findByRole('alert');
   expect(screen.getByRole('heading',{name:'A little seed, a big discovery',exact:true})).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Try again',exact:true}));

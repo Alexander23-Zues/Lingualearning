@@ -6,17 +6,24 @@ export function materialMissionSteps(material){
 }
 
 export function availableMissionMaterials(materials,grade){
-  return materials.filter(material=>material.grade_level===Number(grade)&&['published','classroom'].includes(material.status));
+  return materials.filter(material=>{
+    if(material.grade_level!==Number(grade)||!['published','classroom'].includes(material.status))return false;
+    if(material.kind!=='story')return true;
+    const pages=material.body?.pages??[material.body];
+    return Array.isArray(pages)&&pages.length>0&&pages.every(page=>typeof page?.english==='string'&&page.english.trim());
+  });
 }
 
 export function sequenceNeedsLibraryUpdate(path,materials,grade){
   if(!path?.stages?.length)return false;
-  const expected=new Set(availableMissionMaterials(materials,grade).flatMap(materialMissionSteps).map(step=>step.id));
-  const actual=path.stages.flatMap(stage=>stage.steps.map(step=>step.id));
-  return expected.size!==actual.length||actual.some(id=>!expected.has(id));
+  const refreshed=refreshSequenceMaterials(path,materials,grade);
+  return path.stages.some((stage,index)=>{
+    const next=refreshed.stages[index].steps;
+    return stage.steps.length!==next.length||stage.steps.some((step,position)=>step.id!==next[position].id);
+  });
 }
 
-// Prepare an editable proposal; only save_adventure can activate it.
+// Refresh references for assigned activities. The teacher chooses any optional additions.
 export function refreshSequenceMaterials(path,materials,grade){
   const available=availableMissionMaterials(materials,grade);
   const byMaterial=new Map(available.map(material=>[material.id,materialMissionSteps(material)]));
@@ -26,7 +33,14 @@ export function refreshSequenceMaterials(path,materials,grade){
     if(!step||seen.has(step.id))return [];
     seen.add(step.id);return [step];
   })}));
-  const missing=available.flatMap(materialMissionSteps).filter(step=>!seen.has(step.id));
-  if(stages.length)stages[0].steps.push(...missing);
   return {...path,stages};
+}
+
+export function incompleteMissionDetails(stages){
+  const required=['lesson','game','story','quiz'];
+  return stages.flatMap((stage,index)=>{
+    const missing=required.filter(kind=>!stage.steps.some(step=>step.kind===kind));
+    const needsTitle=stage.title.trim().length<3;
+    return missing.length||needsTitle?[{index,missing,needsTitle}]:[];
+  });
 }

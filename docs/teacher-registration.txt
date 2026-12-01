@@ -1,7 +1,9 @@
 Teacher registration — current workflow
 
-Teachers open Register as an educator, enter their own working email and
-password, and select the grade they teach from 1 to 6. No administrator
+Teachers open Register as an educator, enter their full name, school, and
+working email, and select the grade they teach from 1 to 6. They create and
+confirm a password of at least 12 characters with uppercase and lowercase
+letters, a digit, and a symbol. No administrator
 approval, invitation link or teacher invitation code is required.
 
 Multiple teachers can select the same grade using their own email addresses.
@@ -9,9 +11,25 @@ A pending verification does not block other teachers from registering.
 The grade remains fixed after registration. Editing Auth metadata
 does not change the server-managed role, grade, or account type.
 
-Email verification is still required before classroom access. SMTP delivery
-must work; a Gmail 535 error is an email-provider configuration issue and
-removing administrator approval does not bypass email confirmation.
+Supabase sends the verification email. The teacher opens the latest link in
+the browser used to register, returns to Login, and enters their password.
+Forgot password uses the same browser for its link, then returns the teacher
+to Login after saving the new password.
+
+Live setup in Supabase Authentication:
+
+1. In URL Configuration, set the Site URL to the public LinguaKids origin
+   https://linguakids-production.up.railway.app and add that same URL to the
+   Redirect URLs list. If AUTH_REDIRECT_URL overrides it, also allow the exact
+   HTTPS callback. LinguaKids handles login and password reset routes after
+   reading the callback at the configured URL.
+2. Keep Confirm email enabled in the Email provider. Match the server
+   minimum password length and required character types to the app.
+3. Configure and verify Auth email delivery in Emails / SMTP Settings. A
+   Gmail 535 response means Gmail rejected the sending account credentials.
+4. Release the required-school web form with the educator profile identity
+   migration. Check signup, inbox delivery, verification, login to the right
+   grade, logout, and password reset with a new test email.
 
 Administrator -> Educator management shows Teacher registrations by grade,
 with one entry per teacher and their verification status. An administrator can

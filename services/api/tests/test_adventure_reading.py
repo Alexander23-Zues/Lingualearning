@@ -18,7 +18,8 @@ def adventure_client(monkeypatch):
             if path.endswith('adventure_reading_context'):return {'text':'The little bird sings.','language':'en'}
             return {'recorded':True,'part_passed':True,'adventure':{'current_step_id':'story-step'}}
     async def scoped(token,settings):return {'child':{'id':'child'}}
-    async def recognize(audio,text,language,settings):
+    async def recognize(audio,text,language,settings,*,clip_breaks,adventure_step_id):
+        assert adventure_step_id == 'story-step'
         await audio.close()
         return {'transcript':'The little bird sings.','speech_detected':True,'recognition_status':'recognized','expected_word_count':4,'matched_words':['the','little','bird','sings'],'missing_words':[],'extra_words':[]}
     monkeypatch.setattr(ai_routes,'SupabaseGateway',FakeGateway)
@@ -58,3 +59,25 @@ def test_reports_save_failure_instead_of_granting_unsaved_reading_credit(adventu
     response=submit(client)
     assert response.status_code==503
     assert 'Could not save' in response.json()['detail']
+
+
+def test_word_practice_returns_feedback_without_granting_mission_evidence(adventure_client, monkeypatch):
+    client, calls = adventure_client
+
+    async def recognize(audio, text, language, settings, *, word_practice=False):
+        await audio.close()
+        assert (text, language, word_practice) == ('cap', 'en', True)
+        return {'recognition_status': 'recognized', 'pronunciation_assessment_available': True}
+
+    monkeypatch.setattr(ai_routes, 'recognize_audio', recognize)
+    response = submit(client, adventure_step_id='', expected_text='cap', word_practice='true')
+    # An empty optional form field is interpreted as absent by FastAPI.
+    assert response.status_code == 200
+    assert response.json() == {'recognition_status': 'recognized', 'pronunciation_assessment_available': True}
+    assert calls == []
+
+
+def test_word_practice_cannot_replace_the_required_mission_check(adventure_client):
+    client, calls = adventure_client
+    assert submit(client, word_practice='true').status_code == 422
+    assert calls == []

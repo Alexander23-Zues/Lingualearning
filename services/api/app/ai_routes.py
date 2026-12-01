@@ -87,7 +87,9 @@ async def queue_job(payload: TrainingRequest, user: Annotated[CurrentUser, Depen
         'configuration': {'epochs': payload.epochs, 'batch_size': payload.batch_size}, 'status': 'queued'}))[0]
 
 
-async def recognize_audio(audio: UploadFile, expected_text: str, language: str, settings: Settings):
+async def recognize_audio(audio: UploadFile, expected_text: str, language: str, settings: Settings,
+                          *, clip_breaks: str | None = None, adventure_step_id: str | None = None,
+                          word_practice: bool = False):
     if language not in {'en', 'fil'} or not 1 <= len(expected_text.strip()) <= 300 or not re.search(r'\w', expected_text):
         raise HTTPException(422, 'Choose English or Filipino and 1–300 characters to read.')
     if not settings.inference_shared_secret:
@@ -102,10 +104,17 @@ async def recognize_audio(audio: UploadFile, expected_text: str, language: str, 
                     raise ValueError()
         except (wave.Error, EOFError, ValueError):
             raise HTTPException(422, 'Use mono 16-bit, 16 kHz WAV audio.')
+        fields = {'expected_text': expected_text, 'language': language}
+        if word_practice:
+            fields['word_practice'] = 'true'
+        if clip_breaks is not None:
+            fields['clip_breaks'] = clip_breaks
+        if adventure_step_id is not None:
+            fields['adventure_step_id'] = adventure_step_id
         async with httpx.AsyncClient(timeout=65) as client:
             response = await client.post(f'{settings.inference_base_url}/recognize',
                 headers={'X-Inference-Key': settings.inference_shared_secret},
-                data={'expected_text': expected_text, 'language': language},
+                data=fields,
                 files={'audio': ('reading.wav', data, 'audio/wav')})
         if response.status_code in {422, 429, 503, 504}:
             raise HTTPException(response.status_code, 'Reading recognition is unavailable or busy. Please try again later.')
@@ -137,9 +146,15 @@ async def reading(user: Annotated[CurrentUser, Depends(current_user)], audio: Up
 async def student_reading(audio: UploadFile = File(...), expected_text: str = Form(...),
                           language: str = Form(...), student_token: str = Form(...),
                           adventure_step_id: str | None = Form(None), page_index: int = Form(0),
-                          part_index: int = Form(0), settings=Depends(get_settings)):
-    # Never forward an adult JWT. Reading evidence stores counts, not recordings/transcripts.
+                          part_index: int = Form(0), clip_breaks: str | None = Form(None, max_length=80),
+                          word_practice: bool = Form(False),
+                          settings=Depends(get_settings)):
+    # Never forward an adult JWT. The evidence writer stores counts and target-word results.
     await student_learning_state(student_token, settings)
+    if word_practice:
+        if adventure_step_id is not None or clip_breaks is not None:
+            raise HTTPException(422, 'Word practice must stay separate from story checks.')
+        return await recognize_audio(audio, expected_text, language, settings, word_practice=True)
     if adventure_step_id is None:
         return await recognize_audio(audio, expected_text, language, settings)
     if not 1 <= len(adventure_step_id) <= 120 or page_index < 0 or part_index < 0:
@@ -151,7 +166,8 @@ async def student_reading(audio: UploadFile = File(...), expected_text: str = Fo
         canonical = await gateway._request('POST', 'rpc/adventure_reading_context', json=context)
         if language != 'en' or expected_text.strip() != canonical['text']:
             raise HTTPException(422, 'Read the English story part shown in your current adventure.')
-        result = await recognize_audio(audio, canonical['text'], 'en', settings)
+        result = await recognize_audio(audio, canonical['text'], 'en', settings,
+                                       clip_breaks=clip_breaks, adventure_step_id=adventure_step_id)
         progress = await gateway._request('POST', 'rpc/adventure_record_reading',
                                          json={**context, 'p_result': result})
         return {**result, 'adventure_evidence': progress}
@@ -199,6 +215,9 @@ async def speak(payload: SpeakRequest, user: Annotated[CurrentUser, Depends(curr
     except httpx.HTTPStatusError as error:
         if error.response.status_code == 422:
             raise HTTPException(422, error.response.json().get('detail', 'Check the text before listening.')) from error
-        if error.response.status_code in {429, 503, 504}:
+        if error.response.status_code == 429:
+            raise HTTPException(429, 'The speech service is busy. Wait a moment and try Listen again.',
+                                headers={'Retry-After': '3'}) from error
+        if error.response.status_code in {503, 504}:
             raise HTTPException(503, 'The speech service is busy. Wait a moment and try Listen again.') from error
         raise HTTPException(502, 'Text-to-speech service rejected the request.') from error

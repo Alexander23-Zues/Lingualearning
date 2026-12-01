@@ -1,8 +1,9 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MaterialReader } from './reader';
 import { shuffledLetters, supportsWordGarden } from './word-garden';
 import App from './App';
+import { checkStoryParts } from './adventure/mission-test-reading';
 import { createPreviewRepository } from './preview';
 
 const material = {id:'garden',kind:'game',title:'Our garden words',grade_level:1,body:{pairs:[{en:'book',fil:'aklat'},{en:'sun',fil:'araw'}]}};
@@ -34,15 +35,19 @@ it('does not reuse a tile or award an incorrect word; undo, clear and shuffle ke
   fireEvent.click(screen.getByRole('button',{name:'Undo',exact:true}));
   expect(screen.getByLabelText('Your word: empty')).toBeTruthy();
   checkWord('koob');
-  expect(screen.getByText(/Not quite/)).toBeTruthy();
+  const feedback = within(screen.getByRole('region',{name:'Word Garden game'})).getByRole('status');
+  expect(feedback.getAttribute('data-feedback')).toBe('retry');
+  expect(feedback.textContent).toContain('Not quite.');
   expect(screen.getByRole('button',{name:'Finish preview'}).disabled).toBe(true);
   fireEvent.click(screen.getByRole('button',{name:'Clear',exact:true}));
+  expect(feedback.hasAttribute('data-feedback')).toBe(false);
   type('oo');
   expect(screen.getByLabelText('Your word: OO')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Shuffle',exact:true}));
   expect(screen.getByLabelText('Your word: empty')).toBeTruthy();
   checkWord('book');
-  expect(screen.getByText(/Well done! book means aklat/)).toBeTruthy();
+  expect(feedback.getAttribute('data-feedback')).toBe('correct');
+  expect(feedback.textContent).toContain('Well done! book means aklat.');
 });
 it('requires every round and submits bilingual answers through the existing student completion path exactly once',async()=>{
   const complete=vi.fn(async()=>({stars:2}));
@@ -84,9 +89,13 @@ it('opens Word Garden as the current assigned mission task and saves only after 
   const repository=createPreviewRepository();
   await repository.enterPreview('educator');
   const token='preview:preview-child-1';
+  await repository.studentRpc('student_complete_tutorial',{},token);
   for(let i=0;i<2;i++){
     const state=await repository.studentRpc('student_adventure_state',{},token);
-    await repository.studentRpc('student_adventure_complete',{p_step_id:state.adventure.current_step_id,p_revision:state.adventure.revision,p_submission_id:'fixture-prior-'+i,p_answers:{}},token);
+    const step=state.adventure.stages.flatMap(stage=>stage.steps).find(item=>item.id===state.adventure.current_step_id);
+    const material=state.materials.find(item=>item.id===step.material_id);
+    const answers=step.kind==='story' ? {_visited_pages:material.body.pages.map((_,index)=>index)} : {};
+    await repository.studentRpc('student_adventure_complete',{p_step_id:step.id,p_revision:state.adventure.revision,p_submission_id:'fixture-prior-'+i,p_answers:answers},token);
   }
   const submit=vi.spyOn(repository,'studentRpc');
   window.history.replaceState(null,'','/#/workspace/students');
@@ -94,9 +103,13 @@ it('opens Word Garden as the current assigned mission task and saves only after 
   fireEvent.click((await screen.findAllByRole('button',{name:'Continue assigned mission',exact:true}))[0]);
   fireEvent.click(await screen.findByRole('button',{name:/Magpatuloy/}));
   expect(screen.queryByRole('combobox',{name:'Learning activity'})).toBe(null);
-  fireEvent.click(screen.getByRole('button',{name:'Simulan →',exact:true}));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByRole('progressbar',{name:'Progreso ng misyon'}).getAttribute('aria-valuenow')).toBe('40');
+  fireEvent.change(screen.getByRole('combobox',{name:'English / Tagalog'}),{target:{value:'en'}});
   expect(screen.getByRole('region',{name:'Word Garden game'})).toBeTruthy();
-  for(const [index,word] of ['tree','book','friend'].entries()) {
+  expect(screen.getByText('0 / 2 found')).toBeTruthy();
+  expect(screen.queryByText('supot')).toBeNull();
+  for(const [index,word] of ['cap','map'].entries()) {
     if(index)fireEvent.click(screen.getByRole('button',{name:'Next word'}));
     checkWord(word);
   }
@@ -104,5 +117,17 @@ it('opens Word Garden as the current assigned mission task and saves only after 
   await waitFor(()=>expect(submit.mock.calls.some(([name])=>name==='student_adventure_complete')).toBe(true));
   const calls=submit.mock.calls.filter(([name])=>name==='student_adventure_complete');
   expect(calls).toHaveLength(1);
-  expect(calls[0][1].p_answers).toEqual({tree:'puno',book:'aklat',friend:'kaibigan'});
+  expect(calls[0][1].p_answers).toEqual({cap:'sumbrero',map:'mapa'});
+  fireEvent.click(await screen.findByRole('button',{name:'Next activity →'}));
+  expect(screen.getByRole('button',{name:'supot',exact:true})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'cap',exact:true})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'supot',exact:true}));
+  fireEvent.click(screen.getByRole('button',{name:'bag',exact:true}));
+  expect(screen.getByRole('button',{name:'Finish activity'}).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button',{name:'pusa',exact:true}));
+  fireEvent.click(screen.getByRole('button',{name:'cat',exact:true}));
+  fireEvent.click(screen.getByRole('button',{name:'Finish activity'}));
+  await waitFor(()=>expect(submit.mock.calls.filter(([name])=>name==='student_adventure_complete')).toHaveLength(2));
+  expect(submit.mock.calls.filter(([name])=>name==='student_adventure_complete')[1][1].p_answers)
+    .toEqual({bag:'supot',cat:'pusa'});
 });

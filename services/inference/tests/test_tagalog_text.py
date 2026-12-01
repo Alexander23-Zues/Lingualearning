@@ -1,6 +1,11 @@
 from app.tagalog_text import normalize_tagalog
 
 
+def test_generosity_idiom_uses_its_figurative_meaning():
+    assert normalize_tagalog('Bukas-palad si Liza sa mga nangangailangan.') == 'mapagbigay si Liza sa mga nangangailangan.'
+    assert normalize_tagalog('Bukas ang palad ni Liza.') == 'Bukas ang palad ni Liza.'
+
+
 def test_normalizes_taglish_description_before_model_inference():
     original = (
         "babaeng simple at masyadong approchable yang babae nayan ay napaka bait "

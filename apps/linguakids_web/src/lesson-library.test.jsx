@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
+import { learningShelf } from './domain';
 import { createPreviewRepository } from './preview';
 
 beforeEach(() => {
@@ -19,12 +20,16 @@ const library=()=>screen.getByRole('navigation',{name:'Lesson library views'});
 
 it('adds all learning material types to Lessons, filters them, and keeps the selected library on reload', async()=>{
   const repo=await mount();
-  const original=await repo.snapshot();
-  expect(document.querySelectorAll('.material-card')).toHaveLength(original.materials.filter(m=>m.kind==='lesson').length);
+  const materials=learningShelf((await repo.snapshot()).materials);
+  function expectPageFor(items) {
+    expect(document.querySelectorAll('.material-card')).toHaveLength(Math.min(items.length,20));
+    expect(screen.getByText(`${items.length} materials`,{selector:'.result-count'})).toBeTruthy();
+  }
+  expectPageFor(materials.filter(m=>m.kind==='lesson'));
   fireEvent.click(within(library()).getByRole('link',{name:'Learning materials',exact:true}));
-  expect(document.querySelectorAll('.material-card')).toHaveLength(original.materials.length);
+  expectPageFor(materials);
   fireEvent.change(screen.getByRole('combobox',{name:'Activity type'}),{target:{value:'story'}});
-  expect(document.querySelectorAll('.material-card')).toHaveLength(original.materials.filter(m=>m.kind==='story').length);
+  expectPageFor(materials.filter(m=>m.kind==='story'));
   expect(window.location.hash).toContain('view=materials');
   expect(window.location.hash).toContain('type=story');
   const path=window.location.hash.slice(1);
@@ -32,7 +37,7 @@ it('adds all learning material types to Lessons, filters them, and keeps the sel
   expect(screen.getByRole('combobox',{name:'Activity type'}).value).toBe('story');
   fireEvent.click(within(library()).getByRole('link',{name:'Lessons',exact:true}));
   expect(screen.queryByRole('combobox',{name:'Activity type'})).toBe(null);
-  expect(document.querySelectorAll('.material-card')).toHaveLength(original.materials.filter(m=>m.kind==='lesson').length);
+  expectPageFor(materials.filter(m=>m.kind==='lesson'));
 });
 
 async function createStory() {
@@ -76,6 +81,14 @@ it('shows a story created from Lessons despite old filters, previews and edits i
   const saved=after.materials.find(m=>m.title==='Our edited story');
   expect(saved).toMatchObject({kind:'story',status:'draft',grade_level:1,version:2});
   expect(saved.body.pages[0].english).toBe('The children read a book.');
+  const savedPath=window.location.hash.slice(1);
+  expect(new URL(savedPath,'https://example.test').searchParams.get('focus')).toBe(saved.id);
+  cleanup();await mount(savedPath,createPreviewRepository());
+  expect(await screen.findByRole('heading',{name:'Our edited story',exact:true})).toBeTruthy();
+  fireEvent.change(screen.getByRole('combobox',{name:'Activity type'}),{target:{value:'game'}});
+  expect(screen.getByRole('searchbox',{name:'Search',exact:true}).value).toBe('');
+  expect(window.location.hash).not.toContain('focus=');
+  expect(screen.getByRole('heading',{name:'Match our garden words',exact:true})).toBeTruthy();
   cleanup();await mount('/workspace/lessons?view=materials&type=story',createPreviewRepository());
   expect(await screen.findByRole('heading',{name:'Our edited story',exact:true})).toBeTruthy();
 });

@@ -1770,6 +1770,158 @@ dialog::backdrop {
   font-family: Baloo;
   font-size: 1.4rem;
 }
+.translator-scan {
+  display: grid;
+  gap: .65rem;
+  margin: 0 0 1rem;
+  padding: clamp(.8rem, 2.5vw, 1.25rem);
+  border: 1px solid #aad4c9;
+  border-radius: 18px;
+  background: #f0f9f3;
+}
+.translator-scan-title { margin: 0; color: var(--ink); font-size: 1.3rem; }
+.translator-scan-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.translator-scan .button { min-height: 44px; }
+.translator-scan-status { margin: 0; font-size: .95rem; }
+.translator-scan-status[data-error="true"] { color: #9d3028; }
+.translator-camera {
+  display: grid;
+  justify-items: start;
+  gap: .55rem;
+  padding: .75rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.translator-camera-preview {
+  position: relative;
+  width: min(100%, var(--camera-max-width));
+  aspect-ratio: var(--camera-aspect);
+  overflow: hidden;
+  border-radius: 9px;
+  background: #17352c;
+}
+.translator-camera video,
+.translator-camera-selector {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.translator-camera-selector {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: crosshair;
+  touch-action: manipulation;
+}
+.translator-camera-selector:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: -4px;
+}
+.translator-camera-frame {
+  position: absolute;
+  pointer-events: none;
+  border: 3px solid #ffd766;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px #201705, 0 0 0 100vmax rgb(12 28 23 / 58%);
+}
+.translator-camera-target {
+  position: absolute;
+  width: 1.9rem;
+  height: 1.9rem;
+  transform: translate(-50%, -50%);
+  border: 3px solid #56edbd;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #163b30;
+  background: radial-gradient(circle, #fff 0 14%, #163b30 15% 24%, transparent 25%);
+  pointer-events: none;
+}
+.translator-frame-sizes .button[aria-pressed="true"] {
+  background: #106c60;
+  border-color: #09544a;
+  color: #fff;
+}
+.translator-camera p { margin: 0; }
+.translator-object-result {
+  display: flex;
+  align-items: start;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+.translator-object-image {
+  position: relative;
+  isolation: isolate;
+  width: min(100%, var(--preview-width, 300px));
+  align-self: start;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #17352c;
+}
+.translator-object-image img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.translator-object-box {
+  position: absolute;
+  border: solid 3px #fabc38;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px #422b05;
+  pointer-events: none;
+}
+.translator-object-options {
+  display: grid;
+  flex: 1 1 220px;
+  gap: .5rem;
+  min-width: 0;
+}
+.translator-object-languages { margin-bottom: .35rem; }
+.translator-object-result .button[aria-pressed="true"] {
+  background: #106c60;
+  border-color: #09544a;
+  color: #fff;
+}
+.photo-vocabulary-card {
+  padding: 1rem;
+  border: 1px solid #a6cfc2;
+  border-radius: 14px;
+  background: #fffdf6;
+}
+.photo-vocabulary-card header,
+.photo-vocabulary-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem .75rem;
+}
+.photo-vocabulary-card header h4 { margin: 0; font-size: 1.15rem; }
+.photo-vocabulary-card header span,
+.photo-vocabulary-card header small {
+  padding: .25rem .6rem;
+  border-radius: 999px;
+  background: #e1f3e5;
+  color: #1a5344;
+  font-weight: 750;
+}
+.photo-vocabulary-words {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: .6rem;
+  margin-top: .75rem;
+}
+.photo-vocabulary-word {
+  min-width: 0;
+  padding: .7rem;
+  border-radius: 10px;
+  background: #f2f7f9;
+  overflow-wrap: anywhere;
+}
+.photo-vocabulary-word > small { font-weight: 750; }
+.photo-vocabulary-name strong { color: #124c42; font-size: 1.45rem; }
+.photo-vocabulary-word p { margin: .35rem 0 0; line-height: 1.48; }
+.photo-vocabulary-example { font-weight: 750; }
+.photo-vocabulary-practice { margin: .75rem 0 0; }
+
 .translator-columns {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -2621,3 +2773,110 @@ html[data-reduced-motion="true"] * {
 .grade-admission-grid article p { overflow-wrap:anywhere; font-size:.88rem; }
 .grade-admission-grid article .actions { margin-top:14px; }
 .review-mode-banner { padding:12px 20px; background:#fff3d8; color:#604719; text-align:center; font-size:.88rem; }
+
+.reading-audio-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.reading-audio-buttons .button { min-height: 44px; }
+.reading-guide-example {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid #b7d0b0;
+  border-radius: 12px;
+  background: #edf6ea;
+}
+.reading-guide-example p { margin: 0; font-weight: 730; }
+.mission-story-copy { display: grid; align-content: start; gap: 8px; min-width: 0; }
+
+.translation-practice-form {
+  display: grid;
+  justify-items: start;
+  gap: .85rem;
+}
+.translation-practice-form blockquote {
+  margin: 0;
+  padding: .8rem 1rem;
+  width: 100%;
+  border-radius: 14px;
+  background: #fff0c7;
+  color: #523814;
+  font-size: clamp(1.25rem, 3vw, 1.65rem);
+  font-weight: 850;
+}
+.translation-practice-form .field, .translation-practice-form [role="status"], .translation-practice-example { width: 100%; }
+.translation-practice-form .field { margin: 0; }
+.translation-practice-form .button { min-height: 44px; }
+.translation-practice-feedback, .translation-practice-example { padding: .75rem; border-radius: 12px; background: #edf5fc; color: #234555; }
+.translation-practice-feedback[data-result="complete"] { background: #e1f7e9; color: #155f39; }
+.translation-practice-feedback[data-result="changed"], .translation-practice-feedback[data-result="missing"] { background: #fff0cf; color: #674317; }
+.translation-practice-feedback p, .translation-practice-example p { margin: .3rem 0; }
+
+.daily-translation-progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .35rem .65rem;
+  padding: .7rem .85rem;
+  margin: 0 0 .8rem;
+  border: 1px solid #a9cbb8;
+  border-radius: 14px;
+  background: #edf8ec;
+  color: #1e5641;
+}
+.daily-translation-progress progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  accent-color: #2e885d;
+}
+.translation-practice-form .translation-sentence-number {
+  margin: 0;
+  color: #355846;
+  font-weight: 800;
+}
+.translation-practice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .55rem;
+}
+.daily-translation-next {
+  background: #fcd47a;
+  border-color: #b18430;
+  color: #493008;
+}
+.daily-translation-medals {
+  margin-block-start: 1rem;
+}
+.daily-translation-medal {
+  display: flex;
+  align-items: center;
+  gap: .85rem;
+  padding: .8rem;
+  border: 1px solid #d8b25e;
+  border-radius: 16px;
+  background: #fff4d5;
+  color: #51340e;
+}
+.daily-translation-medal > svg {
+  flex: 0 0 46px;
+  width: 46px;
+  height: auto;
+}
+.daily-translation-medal :is(h3, p) {
+  margin: 0 0 .2rem;
+}
+.daily-translation-medal ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+  margin: .45rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.daily-translation-medal li {
+  padding: .15rem .45rem;
+  border-radius: .5rem;
+  background: #fffdf5;
+}

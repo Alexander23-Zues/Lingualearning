@@ -86,7 +86,11 @@ export function AdminOverview() {
 export function AdminParticipation() {
   useUiLanguage();
   const { data } = useApp();
-  const summary = progressSummary(data);
+  const activeChildren = data.children.filter(child => child.active);
+  const activeIds = new Set(activeChildren.map(child => child.id));
+  const activeAttempts = data.attempts.filter(attempt => activeIds.has(attempt.child_id));
+  const summary = progressSummary({children: activeChildren, attempts: activeAttempts});
+  const participantIds = new Set(activeAttempts.map(attempt => attempt.child_id));
   return <>
     <div className="page-intro"><div><h2>{uiText("Classroom participation")}</h2><p>{uiText("See recorded participation and the latest quiz average for each active student.")}</p></div></div>
     <Stats items={[
@@ -95,16 +99,15 @@ export function AdminParticipation() {
     ]}/>
     <section className="panel"><div className="section-heading"><h2>{uiText("Participation by grade")}</h2></div>
       <div className="grade-chart">{grades.map(grade => {
-        const children=data.children.filter(child=>child.grade_level===grade);
-        const ids=new Set(children.map(child=>child.id));
-        const count=new Set(data.attempts.filter(attempt=>ids.has(attempt.child_id)).map(attempt=>attempt.child_id)).size;
+        const children=activeChildren.filter(child=>child.grade_level===grade);
+        const count=children.filter(child=>participantIds.has(child.id)).length;
         return <div key={grade}><span>{uiText("Grade ")}{grade}</span><div className="bar-track"><div style={{width:children.length?`${count/children.length*100}%`:'0%'}}/></div><strong>{count}/{children.length}</strong></div>;
       })}</div><small>{uiText("Students with at least one recorded activity.")}</small>
     </section>
     <section className="panel"><div className="section-heading"><h2>{uiText("Student participation")}</h2></div>
       <div className="table-wrap"><table><thead><tr><th>{uiText("Student")}</th><th>{uiText("Grade")}</th><th>{uiText("Participation")}</th><th>{uiText("Latest quiz average")}</th></tr></thead><tbody>
-        {data.children.filter(child=>child.active).map(child=>{
-          const attempts=data.attempts.filter(attempt=>attempt.child_id===child.id);
+        {activeChildren.map(child=>{
+          const attempts=activeAttempts.filter(attempt=>attempt.child_id===child.id);
           const latest=latestQuizAttempts(attempts);
           const total=latest.reduce((count,attempt)=>count+attempt.total_count,0);
           return <tr key={child.id}><td>{child.nickname}</td><td>{child.grade_level}</td><td>{attempts.length?uiText('Started learning'):uiText('No recorded activities yet')}</td><td>{total?`${Math.round(latest.reduce((count,attempt)=>count+attempt.correct_count,0)/total*100)}%`:uiText('No quiz yet')}</td></tr>;

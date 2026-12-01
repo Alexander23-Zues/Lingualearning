@@ -95,7 +95,7 @@ it("creates a student profile, enters student mode and guards educator navigatio
     .getByRole("button", { name: "New Learner" })
     .closest('[data-student-id]');
   fireEvent.click(within(card).getByRole("button", { name: /Continue assigned mission/ }));
-  await screen.findByRole('button',{name:'Back to teacher'});
+  await screen.findByRole('button',{name:/^(Back to teacher|Bumalik sa guro)$/});
   expect(localStorage.getItem("linguakids.adult_locked")).toBe("true");
   window.location.hash = "#/workspace/reports";
   await waitFor(() => expect(window.location.hash).toBe("#/student"));

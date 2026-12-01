@@ -1,10 +1,11 @@
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {beforeEach,expect,it,vi} from 'vitest';
 import {fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {MaterialReader} from './reader';
 import {educatorNav} from './domain';
+import {speak} from './speech';
 let app, speechStatus = 'idle';
 vi.mock('./context',()=>({useApp:()=>app}));
-vi.mock('./speech',async original=>({...await original(),useSpeechState:()=>({status:speechStatus,error:''}),usePreparedSpeech:()=>({ready:true}),prepareSpeech:vi.fn(async()=>{}),stopSpeech:vi.fn()}));
+vi.mock('./speech',async original=>({...await original(),useSpeechState:()=>({status:speechStatus,error:''}),usePreparedSpeech:()=>({ready:true}),prepareSpeech:vi.fn(async()=>{}),stopSpeech:vi.fn(),speak:vi.fn(async()=>{})}));
 const story={id:'story-fixture',title:'Story practice',kind:'story',grade_level:1,body:{pages:[{english:'The book is on the table.',filipino:'Ang aklat ay nasa mesa.'},{english:'The cat is under the chair.',filipino:'Nasa ilalim ng upuan ang pusa.'}]}};
 beforeEach(()=>{
  speechStatus='idle';
@@ -12,33 +13,41 @@ beforeEach(()=>{
  HTMLDialogElement.prototype.close=function(){this.removeAttribute('open')};
  app={user:{grade_levels:[1]},child:{token:'student-test-token'},repository:{api:vi.fn(async(_,form)=>({transcript:form.get('expected_text'),matched_words:['the'],missing_words:[],word_results:[{word:'The',correct:true}]}))}};
 });
-afterEach(()=>vi.unstubAllGlobals());
-it('checks the current story passage with student credentials, rejects silence and resets when the page or language changes',async()=>{
- let microphone;const stop=vi.fn();
- vi.stubGlobal('navigator',{...navigator,mediaDevices:{getUserMedia:vi.fn(async()=>({getTracks:()=>[{stop}]}))}});
- vi.stubGlobal('URL',class extends URL{static createObjectURL(){return 'blob:story-test'}static revokeObjectURL(){}});
- vi.stubGlobal('AudioWorkletNode',class{port={};constructor(){microphone=this}connect(target){return target}disconnect(){}});
- vi.stubGlobal('AudioContext',class{sampleRate=16000;audioWorklet={addModule:async()=>{}};destination={};createMediaStreamSource(){return{connect:target=>target}}createBiquadFilter(){return{frequency:{},Q:{},connect:target=>target}}createGain(){return{gain:{value:1},connect(){}}}async resume(){}async close(){}});
+it('gives pupil story browsing in both languages without a recording action',()=>{
  render(<MaterialReader material={story} student onClose={()=>{}}/>);
- expect(screen.queryByRole('textbox',{name:'Story words to read'})).toBeNull();
- fireEvent.click(screen.getByRole('button',{name:'Practice reading this story'}));
- const passage=screen.getByRole('textbox',{name:'Story words to read'});
- expect(passage.readOnly).toBe(true);expect(passage.value).toBe(story.body.pages[0].english);
- expect(screen.queryByRole('checkbox',{name:'Save word counts for this recording'})).toBeNull();
- async function capture(value){fireEvent.click(screen.getByRole('button',{name:/Start recording/}));const button=await screen.findByRole('button',{name:'Stop recording'});microphone.port.onmessage({data:new Float32Array(320).fill(value)});fireEvent.click(button);}
- await capture(0);expect(screen.getByRole('button',{name:'Check my reading'}).disabled).toBe(true);expect(app.repository.api).not.toHaveBeenCalled();
- await capture(.12);fireEvent.click(screen.getByRole('button',{name:'Check my reading'}));await screen.findByText("Here's what we heard");
- const [path,form]=app.repository.api.mock.calls[0];expect(path).toBe('/v1/ai/student-reading');expect(form.get('expected_text')).toBe(story.body.pages[0].english);expect(form.get('language')).toBe('en');expect(form.get('student_token')).toBe('student-test-token');
- fireEvent.click(screen.getByRole('button',{name:'Next',exact:true}));expect(screen.getByRole('textbox',{name:'Story words to read'}).value).toBe(story.body.pages[1].english);expect(screen.queryByText("Here's what we heard")).toBeNull();expect(screen.getByRole('button',{name:'Check my reading'}).disabled).toBe(true);
- fireEvent.change(screen.getByRole('combobox',{name:'Reading language'}),{target:{value:'fil'}});expect(screen.getByRole('textbox',{name:'Story words to read'}).value).toBe(story.body.pages[1].filipino);
- fireEvent.click(screen.getByRole('button',{name:/Start recording/}));await screen.findByRole('button',{name:'Stop recording'});const calls=stop.mock.calls.length;fireEvent.click(screen.getByRole('button',{name:'Close reading practice'}));await waitFor(()=>expect(stop.mock.calls.length).toBeGreaterThan(calls));
+ expect(screen.queryByRole('button',{name:'Practice reading this story'})).toBeNull();
+ expect(screen.getByText(story.body.pages[0].english)).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'Next',exact:true}));
+ fireEvent.change(screen.getByRole('combobox',{name:'Reading language'}),{target:{value:'fil'}});
+ expect(screen.getByText(story.body.pages[1].filipino)).toBeTruthy();
+ expect(app.repository.api).not.toHaveBeenCalled();
 });
-it('keeps offline stories readable and does not expose online recording controls',()=>{
+it('keeps offline stories readable',()=>{
  render(<MaterialReader material={story} offlinePractice onClose={()=>{}}/>);
- expect(screen.getByText('Connect to the internet to record and check your story reading.')).toBeTruthy();
+ expect(screen.getByText(story.body.pages[0].english)).toBeTruthy();
  expect(screen.queryByRole('button',{name:'Practice reading this story'})).toBeNull();
  expect(screen.getByRole('button',{name:'Next',exact:true})).toBeTruthy();
  expect(educatorNav.some(([key])=>key==='reading')).toBe(false);
+});
+
+it('saves a teacher story after every picture round and keeps both audio choices',async()=>{
+ const onComplete=vi.fn(async()=>({adventure_passed:true,stars:1}));
+ const initial={id:'story-step',kind:'story',reading_total:2,reading_checked:0};
+ render(<MaterialReader material={story} student embedded guidedStep={initial}
+   onComplete={onComplete} onClose={()=>{}}/>);
+ expect(screen.queryByRole('button',{name:'Check my reading'})).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Listen to the original'}));
+ expect(speak).toHaveBeenCalledWith(story.body.pages[0].english,'en',false,true);
+ fireEvent.click(screen.getByRole('button',{name:'Listen to the translation'}));
+ expect(speak).toHaveBeenCalledWith(story.body.pages[0].filipino,'fil',false,true);
+ expect(onComplete).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'Cat',exact:true}));
+ fireEvent.click(screen.getByRole('button',{name:'Next page'}));
+ fireEvent.click(screen.getByRole('button',{name:'Dog',exact:true}));
+ fireEvent.click(screen.getByRole('button',{name:'Next page'}));
+ fireEvent.click(screen.getByRole('button',{name:'Bird',exact:true}));
+ fireEvent.click(screen.getByRole('button',{name:'Finish activity'}));
+ await waitFor(()=>expect(onComplete).toHaveBeenCalledWith({_visited_pages:[0,1]},expect.any(String)));
 });
 it('does not add story recording controls to lessons',()=>{
  render(<MaterialReader material={{...story,kind:'lesson'}} onClose={()=>{}}/>);

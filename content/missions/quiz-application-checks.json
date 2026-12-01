@@ -1,0 +1,196 @@
+{
+  "Short a: cap and map": [
+    ["Which word has the same middle sound as Sam?", "van", "vet", "vow"], null, null,
+    ["Which short-a word fits “I spread ___ on my toast”?", "jam", "jet", "jug"],
+    ["Which pair has the same middle sound?", "fan and pan", "fan and fin", "pan and pen"]
+  ],
+  "Animal friends": [
+    ["The puppy hears the bell and runs to the gate. What made it run?", "the bell", "the mat", "a leaf", "a bowl"],
+    ["Which sentence tells what a duck does?", "The duck swims.", "The pond is deep.", "The sky is blue.", "The duck is yellow."],
+    ["A kitten curls up on a warm rug. Where does it rest?", "on the rug", "by the gate", "in a pond", "under a tree"],
+    ["The bowl is empty. A pet looks at the bowl. What could the pet need?", "food", "a hat", "a pencil", "a kite"],
+    ["Which sentence tells where a pet is?", "The hamster sleeps inside a box.", "The hamster is small.", "The hamster wakes up.", "The hamster eats slowly."],
+    ["Which action helps a pet on a hot day?", "Refill its water bowl.", "Take away its water.", "Keep it in the sun.", "Give it a toy instead of water."]
+  ],
+  "Short i: sit and pin": [
+    ["Which word has the same vowel sound as Tim?", "lid", "lad", "led"], null, null,
+    ["Change the first sound of pig to /w/. What word do you get?", "wig", "wag", "peg"],
+    ["Which word finishes the sentence “I can ___ the red kite”?", "lift", "left", "list"]
+  ],
+  "Colors in the garden": [
+    {"en":["Nina has a pink kite and a small kite. Which word tells a color?", "pink", "small", "kite", "has"],"fil":["May rosas na saranggola at maliit na saranggola si Nina. Aling salita ang nagsasabi ng kulay?", "rosas", "maliit", "saranggola", "may"]},
+    {"en":["A sign says “the brown basket.” What does brown describe?", "the basket", "the sign", "the door", "the shelf"],"fil":["Nakasulat sa karatula ang “ang kayumangging basket.” Ano ang inilalarawan ng kayumanggi?", "ang basket", "ang karatula", "ang pinto", "ang estante"]},
+    {"en":["A ribbon is both wide and orange. Which word tells how wide it is?", "wide", "orange", "ribbon", "both"],"fil":["Malapad at kulay kahel ang laso. Aling salita ang nagsasabi ng sukat ng lapad nito?", "malapad", "kahel", "laso", "at"]},
+    {"en":["There are two cups. One is purple. What can you say so a friend knows which cup to get?", "Please get the purple cup.", "Please get a cup.", "Please get two cups.", "Please get the plate."],"fil":["May dalawang tasa. Kulay lila ang isa. Ano ang sasabihin mo para alam ng kaibigan mo kung aling tasa ang kukunin?", "Pakikuha ang lilang tasa.", "Pakikuha ang isang tasa.", "Pakikuha ang dalawang tasa.", "Pakikuha ang plato."]},
+    {"en":["“The black umbrella is beside the step.” Where is the umbrella?", "beside the step", "under a chair", "in a bag", "on a shelf"],"fil":["“Nasa tabi ng baitang ang itim na payong.” Nasaan ang payong?", "sa tabi ng baitang", "sa ilalim ng upuan", "sa loob ng bag", "sa ibabaw ng estante"]},
+    {"en":["Lito drew a white shell, then a big boat. What did he draw first?", "the shell", "the boat", "a star", "a fish"],"fil":["Gumuhit si Lito ng puting kabibe, saka ng malaking bangka. Ano ang una niyang iginuhit?", "ang kabibe", "ang bangka", "isang bituin", "isang isda"]}
+  ],
+  "Short u: sun and bug": [
+    ["Which word has the same middle sound as fun?", "gum", "gem", "game"], null, null,
+    ["Which word rhymes with mud?", "bud", "bed", "bad"],
+    ["Change the first sound of hut to /n/. What word do you get?", "nut", "net", "not"]
+  ],
+  "Kind words every day": [
+    ["You need to pass someone in the doorway. Which words fit?", "Excuse me.", "Good night.", "Go away.", "Look out there."],
+    ["A new pupil sits alone. Which words make them feel welcome?", "Would you like to sit with us?", "That chair is mine.", "Sit far away.", "We are busy."],
+    ["You spill water on a friend’s drawing. What helps after you apologize?", "Offer to help dry it.", "Hide the drawing.", "Walk away.", "Blame a classmate."],
+    ["Two children reach for the same book. What could they do?", "Take turns.", "Grab the book.", "Hide it.", "Tear out a page."]
+  ],
+  "Everyday sounds: loud and soft": [null, null, null,
+    ["A whistle and a page turn happen at once. Which would usually be heard farther away?", "the whistle", "the turning page", "both are silent"],
+    ["You are beside a sleeping baby. Which sound is best?", "a quiet hum", "a shout", "a slammed door"]
+  ],
+  "Action words on the playground": [
+    ["“Nena skips on the path.” Who moves?", "Nena", "the path", "the swing", "the bell"],
+    ["Which verb completes “The wind ___ the flag”?", "moves", "flag", "blue", "near"],
+    ["Paolo bends to pick up a ball. Which happened first?", "He bent down.", "He kicked the ball.", "He went inside.", "He put the ball away."],
+    ["Which sentence shows two actions?", "Kiko smiled and waved.", "The field was green.", "The bell was loud.", "Ana had a blue bag."]
+  ],
+  "Names for everyone and special names": [null, null, null,
+    ["Which word needs a capital because it names a particular place?", "cebu", "street", "park"],
+    ["Which sentence uses capitals correctly?", "Rosa lives in Davao.", "rosa lives in Davao.", "Rosa lives in davao."]
+  ],
+  "Where is the little turtle?": [
+    ["Take two steps past the gate. Where do you end up?", "beyond the gate", "at the starting spot", "inside a box", "on top of the gate"],
+    ["The toy is hidden by a box that blocks your view. Where should you look?", "behind the box", "across the room", "at the ceiling", "outside the building"],
+    ["The marble rolls out of the jar. Where is it now?", "outside the jar", "still inside the jar", "part of the jar", "on the lid"],
+    ["There is a vase between two plates. What is in the middle?", "the vase", "one plate", "both plates", "a cup"],
+    ["A kite floats above the roof. Which direction should you look?", "up", "down", "back", "straight ahead"]
+  ],
+  "Choosing a or an": [
+    ["Which article belongs before orange?", "an", "a", "both work here"],
+    ["Why do we say “a uniform”?", "Uniform starts with a /y/ sound.", "Uniform has more than one syllable.", "All clothing words use a."],
+    null,
+    ["Which phrase is right?", "an honest answer", "a honest answer", "an happy answer"],
+    ["Which sentence uses both articles correctly?", "I found a shell and an old coin.", "I found an shell and a old coin.", "I found a shell and a old coin."]
+  ],
+  "Complete sentences with Luna": [
+    ["What is missing from “The curious child”?", "what the child did", "who the sentence is about", "a describing word", "the word child"],
+    ["Which ending completes “The fish ___”?", "swam away", "with blue scales", "in a bowl", "near the stone"],
+    ["Which can stand alone?", "The bus stopped.", "When the bus stopped.", "Near the stopped bus.", "The stopped bus."],
+    ["What makes “ran across the field” incomplete?", "It does not say who ran.", "It has no action.", "It tells a color.", "It names two people."]
+  ],
+  "Regular plurals in our classroom": [null, null, null,
+    ["Which completes “We counted six ___”?", "benches", "benchs", "bench"],
+    ["Which pair names more than one item in both cases?", "clocks and brushes", "clock and brushes", "clocks and brush"]
+  ],
+  "Describe our animal friends": [
+    ["Which detail would help a friend identify a particular goat?", "It has a white spot on its nose.", "It is an animal.", "It lives somewhere.", "It exists."],
+    ["Which word describes how the bird moved in “The bird flew slowly”?", "slowly", "bird", "flew", "the"],
+    ["Which changes what we picture without changing the animal?", "the spotted lizard instead of the lizard", "the lizard instead of the frog", "the toad instead of the lizard", "the frog instead of the goat"],
+    ["Which pair describes color and size?", "silver and tiny", "hop and dash", "pond and branch", "quietly and quickly"], null,
+    ["Which detail tells how an animal feels to the touch?", "The rabbit’s fur is soft.", "The rabbit is white.", "The rabbit hops far.", "The rabbit makes a sound."]
+  ],
+  "Plurals that change their spelling": [null, null, null,
+    ["Which completes “We saw two ___ near the pond”?", "geese", "gooses", "goose"],
+    ["Which sentence uses the irregular plural correctly?", "Three mice hid.", "Three mouses hid.", "Three mouse hid."]
+  ],
+  "First, next, and last": [
+    ["Why did the group fill the jars with soil before planting?", "The seeds needed soil to go into.", "The jars already had labels.", "The plants were fully grown.", "The soil was needed for a poster."],
+    ["Which order makes sense when writing a note?", "Write it, reread it, then send it.", "Send it, write it, then reread it.", "Reread it, send it, then write it.", "Send it, reread it, then find paper."],
+    ["A recipe says to cut the fruit before mixing it. What must wait?", "mixing the fruit", "finding the fruit", "washing the fruit", "getting a knife"],
+    ["Which sentence shows that the second event has already happened?", "After folding the paper, Lia drew a line.", "Before she draws, Lia will fold it.", "Lia plans to draw later.", "Lia might fold the paper tomorrow."],
+    ["Which step happened just after the group washed the jars?", "They added soil.", "They labeled the jars.", "They watered the jars.", "They gave the jars away."],
+    ["Which sentence places the label after the jar was filled?", "Lia filled the jar before she labeled it.", "Lia labeled the jar before she filled it.", "Lia filled the jar while Ben labeled it.", "Lia labeled the jar and left it empty."]
+  ],
+  "Know a character through actions": [null, null, null,
+    ["A pupil admits breaking a ruler although no one saw. Which trait does that action show?", "honesty", "impatience", "shyness"],
+    ["Which detail best supports calling someone determined?", "They tried again after two mistakes.", "They had a green shirt.", "They knew the name of the street."]
+  ],
+  "One and many in the library": [
+    ["“Each basket holds one magazine.” What changes if each holds two?", "Use magazines.", "Use magazine.", "Remove basket.", "Remove holds."],
+    ["In “The pupils picked a story,” which word shows the readers are more than one?", "pupils", "picked", "story", "a"],
+    ["Which label fits three maps on a shelf?", "Maps", "Map", "One map", "My map"],
+    ["What should change in “There is one poster” if there are four?", "There are four posters.", "There is four poster.", "There are four poster.", "There is four posters."]
+  ],
+  "Meaning clues in prefixes and suffixes": [null, null, null,
+    ["A jar is reusable. What can happen to it?", "It can be used again.", "It cannot be opened.", "It must be thrown away."],
+    ["Which word means full of care?", "careful", "careless", "uncaring"]
+  ],
+  "Yesterday, today, and tomorrow": [
+    ["Which sentence shows a repeated habit?", "She waters the plants before class.", "She watered them once.", "She will water them later.", "She is carrying water now."],
+    ["“We will rehearse after lunch.” When is the rehearsal?", "later", "last week", "right now", "before breakfast"],
+    ["“The team practiced before it played.” What happened before the game?", "practice", "a prize ceremony", "a rest after the game", "a bus ride home"],
+    ["What change keeps “They clean the room” in the past?", "cleaned", "will clean", "are cleaning", "clean"]
+  ],
+  "Choose the right dictionary meaning": [null, null, null,
+    ["“Please seal the envelope.” Which definition of seal fits?", "close securely", "a sea animal", "an official mark"],
+    ["Which words help explain bank in “They sat on the bank beside the river”?", "beside the river", "they sat", "on the"]
+  ],
+  "Why the garden grew": [
+    ["The pot tipped when a ball hit it. What caused the pot to tip?", "a ball hit it", "the soil fell", "the pot tipped", "the pot was empty"],
+    ["The class moved indoors because lightning flashed. What did the class do?", "moved indoors", "flashed a light", "went to the market", "opened an umbrella"],
+    ["Which detail gives a reason for wet books?", "Rain entered through an open window.", "The books were thick.", "Their covers were orange.", "The books were new."],
+    ["The shade cooled the bench. What effect would you expect after a cloud moves away?", "The bench may warm up.", "The bench will float.", "The bench will get shorter.", "The bench will turn blue."]
+  ],
+  "Build a clear paragraph": [null, null, null,
+    ["Which detail belongs in a paragraph on saving water at school?", "Turn off the faucet while soaping your hands.", "The walls are painted white.", "The school has a flagpole."],
+    ["Which ending wraps up a paragraph about caring for shared books?", "These habits help books last for the next readers.", "Some trees grow very tall.", "A canteen sells snacks."]
+  ],
+  "Compare the forest and the reef": [
+    ["A snail and a turtle have shells. Which sentence shows a similarity?", "Each has a shell for protection.", "Snails move on one foot.", "Turtles have four legs.", "Snails are usually smaller."],
+    ["Which word signals contrast in “The shore was warm, but the water was cold”?", "but", "was", "shore", "water"],
+    ["Which is a fair way to compare a mango and a banana?", "Compare the texture of each fruit.", "Compare a mango’s price with a banana’s color.", "Describe only the mango.", "Name the shop that sells the mango."],
+    ["Which statement shows a difference between a river and a pond?", "River water flows while pond water is usually still.", "They both contain water.", "Both may have fish.", "Both are examples of bodies of water."]
+  ],
+  "Unlock compound words with context": [null, null, null,
+    ["Which meaning of raincoat follows from its two parts?", "a coat that protects you from rain", "rain that falls in winter", "a shirt that changes color"],
+    ["“The class ate outdoors at midday.” What time do the parts of midday suggest?", "around noon", "before dawn", "late at night"]
+  ],
+  "Find the main idea": [
+    ["Seeds need water, light, and warmth to grow. What is the main idea?", "What seeds need to grow", "Why the pot was green", "Who bought the seeds", "How tall the table is"],
+    ["A paragraph explains how three classmates sorted waste. Which title fits?", "Sorting Waste at School", "Three Kinds of Desks", "Our Favorite Drinks", "How to Win a Race"],
+    ["Which sentence can be removed from a paragraph about protecting rivers?", "The class likes puzzle books.", "Keep plastic out of canals.", "Clean up litter near streams.", "Use less soap when possible."],
+    ["A text says how to label a jar, measure water, and write a result. What does it mainly give?", "instructions for a task", "a list of friends", "an opinion about lunch", "directions to town"]
+  ],
+  "Connect causes and effects with because": [null, null, null,
+    ["Which joins these facts correctly? The ice melted. It was left in the sun.", "The ice melted because it was left in the sun.", "It was sunny because the ice melted.", "The ice stayed frozen because it was in the sun."],
+    ["Plants wilted one week. Which detail best supports lack of water as the cause?", "Their soil was dry and no one had watered them.", "Their pots were lined up.", "The leaves were different sizes."]
+  ],
+  "Use context clues": [
+    ["The trail was steep, so the hikers climbed slowly. What does steep tell us?", "The trail rose sharply.", "The trail was flat.", "The trail was crowded.", "The trail was covered in ice."],
+    ["The glass was fragile and cracked when it fell. Which words help explain fragile?", "cracked when it fell", "the glass", "it fell down the step", "the word was"],
+    ["“Unlike his noisy brother, Ren was reserved.” What does reserved most likely mean?", "quiet around others", "loud and playful", "always angry", "often in a hurry"],
+    ["“Nico was famished, so he ate two bowls of soup.” Which meaning fits?", "very hungry", "very sleepy", "already full", "disappointed"]
+  ],
+  "Choose a conjunction that fits": [null, null, null,
+    ["Which word best links “We waited inside ___ the storm passed”?", "until", "or", "but"],
+    ["Which sentence uses a conjunction to show contrast?", "The rope was old, but it held.", "The rope was old because it was used often.", "The rope was old and dusty."]
+  ],
+  "Read between the lines": [
+    ["The windows rattled. Ana closed them and brought the laundry in. What can you infer?", "A strong wind had picked up.", "It was a calm afternoon.", "The clothes were ready to wear.", "Ana wanted more sun inside."],
+    ["Joel left his lunch at home. At noon he watched the other children eat. Which detail supports the idea that he might be hungry?", "He left his lunch at home.", "He knew the school rules.", "He sat by a window.", "It was almost Friday."],
+    ["Which is an inference about “Rita checked the clock twice and hurried to class”?", "Rita worried she might be late.", "Rita checked the clock twice.", "Rita hurried to class.", "A clock was nearby."],
+    ["A pupil thinks a box is empty. Which new detail should change that inference?", "Something rattles when the box is shaken.", "The box is brown.", "The lid lies flat.", "The box is on a desk."]
+  ],
+  "Read the message in a poster": [null, null, null,
+    ["A poster says “Keep the library quiet” beside a drawing of a finger over lips. How do the words and image work together?", "Both ask readers to lower their voices.", "Both show how to find a book.", "The picture shows where to line up."],
+    ["Which revision best helps young readers act on “Keep our school clean”?", "Add a picture of rubbish going into a bin.", "Print it in smaller text.", "Add a portrait of the artist."]
+  ],
+  "Fact, opinion, and reliable evidence": [
+    ["Which claim can be checked by measuring?", "The bridge is 12 meters long.", "The bridge is the prettiest in town.", "The bridge feels too long.", "Everyone enjoys the view."],
+    ["Which supports a claim about rainfall this week?", "Dated measurements from a weather station", "A classmate’s favorite rainy day", "An old drawing of clouds", "A guess based on last year"],
+    ["“The garden has 20 pots and looks wonderful.” Which part can be verified directly?", "There are 20 pots.", "The garden looks wonderful.", "Everyone likes the garden.", "It is the best garden."],
+    ["Two sites disagree about when an event happened. What should you check first?", "Which cites a dated original record", "Which has a brighter logo", "Which page uses longer words", "Which result is shown first"]
+  ],
+  "Read with pauses and expression": [null, null, null,
+    ["How should “Please be quiet,” she murmured be read?", "in a soft voice", "in a loud cheer", "as a hurried question"],
+    ["Where should you pause in “Before sunrise, we packed the bags”?", "after sunrise", "after we", "between the and bags"]
+  ],
+  "Figurative language and careful meaning": [
+    ["“The wind whispered through the trees.” What does whispered suggest?", "a soft sound", "a real person talking", "absolute silence", "a loud crash"],
+    ["What does “Her smile was sunshine” suggest?", "Her smile brought cheer.", "Her face gave off light.", "She stood outdoors.", "She felt hot."],
+    ["Which describes a real action without figurative language?", "The branch snapped in the wind.", "The sky spilled its tears.", "The moon winked.", "The waves chased us home."],
+    ["“Time crawled as we waited.” Why would a writer choose crawled?", "To show that waiting felt slow", "To describe a crawling animal", "To tell the exact number of minutes", "To show that a clock broke"]
+  ],
+  "Reality and fantasy in stories": [null, null, null,
+    ["Which detail would turn a realistic bus story into fantasy?", "The bus changes into a bird.", "The driver stops for a pupil.", "The bus arrives late."],
+    ["A talking stone warns a character about a flood. Why is the warning important?", "It gives the character a reason to move to safety.", "It proves that stones can talk in real life.", "It changes the setting into a desert."]
+  ],
+  "Build a claim with reasons": [
+    ["Which sentence makes a claim about school gardens?", "Each class should care for a garden bed.", "There are six beds.", "The soil was damp this morning.", "The gate opens at seven."],
+    ["Which supports putting a drinking-water station near the field?", "Pupils walk five minutes to refill bottles after exercise.", "The field is shaped like a rectangle.", "Many pupils like green bottles.", "The coach buys new chalk."],
+    ["What limitation matters if only two pupils were asked about a timetable change?", "Their answers may not represent the whole class.", "They could give reasons.", "They attend the same school.", "They learned how to read a timetable."],
+    ["Which answer responds to a concern that a reading corner is too noisy?", "Move it to a quiet area away from the door.", "Buy books with different covers.", "Set a larger clock on the wall.", "Use a brighter sign."]
+  ]
+}
