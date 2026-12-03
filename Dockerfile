@@ -22,5 +22,6 @@ COPY scripts/build_react.py scripts/build_react.py
 COPY deploy/ deploy/
 RUN INCLUDE_SCHOOL_VOICES="$INCLUDE_SCHOOL_VOICES" python -m deploy.download_models
 ENV HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+COPY ml/data/ ml/data/
 COPY --from=web /build/dist/ public/
 CMD ["python", "-m", "deploy.start"]

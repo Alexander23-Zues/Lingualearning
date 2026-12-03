@@ -1,4 +1,4 @@
-"""Prepare a fresh, allowlisted cloud upload without local secrets or data."""
+"""Prepare a fresh cloud upload with only allowlisted source and datasets."""
 
 import argparse
 from pathlib import Path
@@ -23,6 +23,20 @@ EXTRA_FILES = (
     ".railway/package.json",
     ".railway/package-lock.json",
     ".railway/README.txt",
+    "ml/data/classroom_smoke_test.csv",
+    "ml/data/everyday_photo_samples.json",
+    "ml/data/object_recognition_open_images_v7.json",
+    "ml/data/translation-checker-pilot.json",
+    "ml/data/translation_template.csv",
+    "ml/data/public/tatoeba-v2023-04-12/UPSTREAM-LICENSE.txt",
+    "ml/data/public/tatoeba-v2023-04-12/UPSTREAM-README.txt",
+    "ml/data/public/tatoeba-v2023-04-12/candidate.csv",
+    "ml/data/public/tatoeba-development-pilot-v1/pilot.csv",
+    *(
+        f"ml/data/public/{dataset}/{name}"
+        for dataset in ("tatoeba-v2023-04-12", "tatoeba-development-pilot-v1")
+        for name in ("manifest.json", "train.csv", "validation.csv", "test.csv")
+    ),
 )
 
 
@@ -53,7 +67,7 @@ def main():
     for name in DIRECTORIES:
         patterns = ["node_modules", "dist", "__pycache__", ".env", ".env.*"]
         if name == "apps/linguakids_web":
-            patterns.append("config.json")
+            patterns.extend(("config.json", ".playwright-build", "playwright-report", "test-results"))
         shutil.copytree(ROOT / name, target / name, ignore=shutil.ignore_patterns(*patterns))
     for name in EXTRA_FILES:
         destination = target / name

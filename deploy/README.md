@@ -11,6 +11,12 @@ school release, English and Tagalog pronunciation models. See the deployed
 `/model-credits.txt` for their model licenses. The release directory excludes
 local secrets, private datasets, and local model weights.
 
+The server image includes the allowlisted Tatoeba development and evaluation
+sets with their attribution, camera dataset metadata, and authored
+translation-checker labels. These files live in `ml/data` outside the public
+web directory. Production inference uses the packaged model weights and
+learner exercises use the approved content.
+
 1. Use the existing Railway service and its approved GitHub release commit.
    Alternatively, use the upload command above in a supported Railway CLI environment.
 2. Attach a persistent volume mounted at `/data` BEFORE the first deployment.

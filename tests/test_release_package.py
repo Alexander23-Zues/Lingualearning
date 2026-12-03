@@ -74,6 +74,30 @@ def test_ordinary_release_retains_its_voice_default(monkeypatch, source, tmp_pat
     assert (target / "Dockerfile").read_bytes() == original
 
 
+def test_release_includes_curated_model_datasets_and_keeps_unknown_data_out(monkeypatch, source, tmp_path):
+    dataset_files = (
+        "ml/data/object_recognition_open_images_v7.json",
+        "ml/data/everyday_photo_samples.json",
+        "ml/data/translation-checker-pilot.json",
+        "ml/data/public/tatoeba-v2023-04-12/train.csv",
+        "ml/data/public/tatoeba-v2023-04-12/UPSTREAM-LICENSE.txt",
+        "ml/data/public/tatoeba-development-pilot-v1/manifest.json",
+    )
+    private_file = "ml/data/school-records.csv"
+    for name in (*dataset_files, private_file):
+        path = source / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(name, encoding="utf-8")
+
+    target = tmp_path / "release"
+    run_package(monkeypatch, source, target)
+
+    for name in dataset_files:
+        assert (target / name).read_bytes() == (source / name).read_bytes()
+        assert not (target / "apps/linguakids_web/public" / name).exists()
+    assert not (target / private_file).exists()
+
+
 @pytest.mark.parametrize("flags,active_legacy", [((), True), (("--after-iac-cutover",), False)])
 def test_older_checkout_requires_explicit_cutover_to_omit_its_active_file(monkeypatch, source, tmp_path, flags, active_legacy):
     (source / "railway.json").write_bytes(LEGACY)
