@@ -64,9 +64,6 @@ small {
 .brand > span:last-child {
   color: #ff5c7f;
 }
-.brand-icon {
-  display: none;
-}
 .sidebar {
   padding: 25px 14px 14px;
   width: 256px;
@@ -662,9 +659,6 @@ table .button {
 }
 .auth-main .back-link {
   font-size: 0.95rem;
-}
-.brand .brand-icon {
-  display: none;
 }
 @media (max-width: 1100px) {
   .original-metrics {

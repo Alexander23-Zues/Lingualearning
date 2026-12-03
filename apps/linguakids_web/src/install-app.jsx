@@ -1,6 +1,6 @@
 import {useEffect, useState, useSyncExternalStore} from 'react';
 import {uiText, useUiLanguage} from './i18n';
-import {Button, Icon, Modal} from './ui';
+import {BrandMark, Button, Icon, Modal} from './ui';
 import './install-app.css';
 
 let promptEvent = null;
@@ -124,7 +124,7 @@ export function InstallApp({autoShow = false}) {
   return <>
     <Button type="button" variant="secondary" icon="download" className="install-entry"
       disabled={busy} onClick={begin}>{uiText('Install app')}</Button>
-    {open && <Modal title={<><span className="install-app-symbol"><Icon name="download" size={22}/></span>{uiText('Install LinguaKids')}</>}
+    {open && <Modal title={<><BrandMark className="install-app-symbol" />{uiText('Install LinguaKids')}</>}
       className="install-app-sheet" onClose={() => setOpen(false)}>
       <p>{uiText('Add LinguaKids to your device for quick access and a dedicated app window.')}</p>
       {state === 'ready' || busy || !showSteps ? <ul className="install-benefits">

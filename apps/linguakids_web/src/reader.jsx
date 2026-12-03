@@ -516,13 +516,3 @@ export function MaterialReader({
 export function StudentPage() {
   return <StudentAdventure Reader={MaterialReader}/>;
 }
-function LinkHome() {
-  useUiLanguage();
-  return (
-    <span className="brand">
-      <span className="brand-icon">
-        <Icon name="book" />
-      </span>{uiText("Lingua")}<span>{uiText("Kids")}</span>
-    </span>
-  );
-}

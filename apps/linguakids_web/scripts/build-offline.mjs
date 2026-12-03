@@ -5,12 +5,13 @@ const manifest = JSON.parse(await readFile("dist/.vite/manifest.json", "utf8"));
 const paths = new Set([
   "offline.html",
   "offline-library.json",
-  "favicon.svg",
   "manifest.webmanifest",
-  "icons/icon-192.png",
-  "icons/icon-512.png",
-  "icons/maskable-512.png",
-  "icons/apple-touch-icon.png",
+  "icons/linguakids-favicon-32.png",
+  "icons/linguakids-192.png",
+  "icons/linguakids-512.png",
+  "icons/linguakids-maskable-512.png",
+  "icons/linguakids-apple-180.png",
+  "icons/linguakids-wordmark.png",
   // The story reader uses this atlas. The other illustrations belong to the online workspace.
   "assets/animal-story-atlas.png",
   // Word Garden is also available from the download-only library.

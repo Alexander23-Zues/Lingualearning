@@ -65,15 +65,19 @@ export function Icon({ name = "spark", size = 20, ...props }) {
     </svg>
   );
 }
+export function BrandMark({ className }) {
+  return <img className={className} src="/icons/linguakids-192.png" width={42} height={42} alt="" />;
+}
+
+export function BrandWordmark() {
+  return <img className="brand-wordmark" src="/icons/linguakids-wordmark.png" width={418} height={84} alt="LinguaKids" />;
+}
+
 export function Brand() {
-  useUiLanguage();
-  return (
-    <span className="brand">
-      <span className="brand-icon">
-        <Icon name="book" size={25} />
-      </span>{uiText("Lingua")}<span>{uiText("Kids")}</span>
-    </span>
-  );
+  return <span className="brand">
+    <BrandMark className="brand-icon" />
+    <BrandWordmark />
+  </span>;
 }
 export function Notice({ children, error = false }) {
   useUiLanguage();

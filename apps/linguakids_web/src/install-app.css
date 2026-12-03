@@ -20,7 +20,7 @@
 }
 .install-app-sheet .modal-head { gap: 10px; margin-bottom: 9px; }
 .install-app-sheet .modal-head h2 { display: flex; align-items: center; gap: 11px; font-size: 1.25rem; overflow-wrap: anywhere; }
-.install-app-symbol { display: grid; place-items: center; flex: 0 0 40px; height: 40px; border-radius: 10px; background: #e3f4ed; color: #146550; }
+.install-app-symbol { flex: 0 0 40px; width: 40px; height: 40px; border-radius: 10px; border: 1px solid #c8ded7; }
 .install-app-sheet .modal-head .icon-button { flex: 0 0 44px; min-height: 44px; }
 .install-app-sheet > p { margin: 0 0 12px; font-size: .93rem; line-height: 1.5; }
 .install-steps, .install-benefits { margin: 0; padding: 13px 14px 13px 34px; background: #f1f8f5; border-radius: 12px; line-height: 1.5; }

@@ -368,15 +368,18 @@ dd {
   color: var(--purple);
 }
 .brand-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: white;
-  background: var(--purple);
+  display: block;
+  flex: none;
   height: 42px;
   width: 42px;
   border-radius: 13px;
-  margin-right: 10px;
+  margin-right: 8px;
+}
+.brand-wordmark {
+  display: block;
+  width: 4.7em;
+  max-width: 100%;
+  height: auto;
 }
 .eyebrow {
   font-size: 0.66rem;

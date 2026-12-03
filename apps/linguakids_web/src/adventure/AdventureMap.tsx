@@ -3,7 +3,7 @@ import React, {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import '@fontsource-variable/nunito';
 import {LazyMotion,domAnimation,m,useReducedMotion} from 'framer-motion';
 import {Landscape,Mascot} from './Landscape';
-import {Modal} from '../ui';
+import {BrandWordmark, Modal} from '../ui';
 import {ListenButton} from '../listen-button';
 import {ReadingGuideExample} from './AdventureTutorial';
 import {stopSpeech} from '../speech';
@@ -145,7 +145,7 @@ export function AdventureMap({student,adventure:academic,stars,rewards,connectio
       <div className="quest-identity">
         <span className="quest-logo-animal" aria-hidden="true">{avatar||<Mascot/>}</span>
         <div className="quest-profile">
-          <div className="quest-logo">Lingua<span>Kids</span></div>
+          <div className="quest-logo"><BrandWordmark/></div>
           <div className="quest-player" title={student.nickname}>
             <strong>{student.nickname}</strong>
             <span>{t('Grade','Baitang')} {student.grade_level}</span>

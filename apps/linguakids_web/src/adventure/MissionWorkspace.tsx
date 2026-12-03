@@ -1,6 +1,7 @@
 import {useStudentLanguage,StudentLanguageSwitch} from './student-language';
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {BentoWordPlay} from './BentoWordPlay';
+import {BrandWordmark} from '../ui';
 import {Mascot} from './Landscape';
 import {missionArt} from './mission-art';
 
@@ -44,7 +45,7 @@ export function MissionHeader({student,stars,connection,title,completed,total,pr
   return <header className="mission-hud" lang={language}>
     <div className="mission-player">
       <div className="mission-player-mascot"><Mascot/></div>
-      <div><span className="mission-logo">Lingua<span>Kids</span></span>
+      <div><span className="mission-logo"><BrandWordmark/></span>
         <small>{student.nickname} · {en?'Grade':'Baitang'} {student.grade_level} <span>★ {stars}</span></small>
       </div>
     </div>
