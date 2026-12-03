@@ -3,6 +3,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { createRepository } from "./repository";
+import { relayGooglePopup } from "./google-oauth";
 import "./styles.css";
 import "./original-design.css";
 import "./mobile.css";
@@ -17,6 +18,7 @@ import './teacher-workspace.css';
 import './teacher-enhancements.css';
 
 async function main() {
+  if (relayGooglePopup()) return;
   // Flutter's old offline shell must not continue serving the replaced app.
   if ("serviceWorker" in navigator) {
     try {

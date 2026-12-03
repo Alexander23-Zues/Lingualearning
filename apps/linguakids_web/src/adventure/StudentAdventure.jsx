@@ -65,7 +65,13 @@ function AdventureContent({Reader}){
   useEffect(()=>{
     scope.current=child?.token;
     setState(null);setSelected(null);setShowTutorial(false);setEarned([]);setRewardResult(null);seenAwards.current=null;
-    if(!child||!locked){navigate('/adult-unlock',{replace:true});return;}
+    if(!child||!locked){
+      // Student state can clear before HashRouter finishes the logout navigation.
+      if (/^#\/student\/?(?:\?|$)/i.test(window.location.hash)) {
+        navigate(locked ? '/adult-unlock' : '/login',{replace:true});
+      }
+      return;
+    }
     void load();
     return()=>{request.current++;scope.current=null;};
   },[child?.token,locked,load,navigate]);
@@ -140,8 +146,8 @@ function AdventureContent({Reader}){
   const leaveLearning=()=>{
     stopSpeech();
     if (child?.family) {
-      endFamilyLearning();
       navigate('/login?mode=family',{replace:true});
+      endFamilyLearning();
     } else navigate('/adult-unlock');
   };
   if(!child||!state)return <main className="startup-error"><Loading text="Opening your adventure…"/>{error&&<><Notice error>{error}</Notice><Button onClick={load} disabled={loading}>Try again</Button></>}<Button variant="secondary" onClick={leaveLearning}>{child?.family ? uiText('Log out') : '← Back to teacher'}</Button></main>;
