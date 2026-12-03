@@ -103,11 +103,13 @@ export const recordSections = {
   announcements: "announcement",
 };
 export function homeFor(user) {
+  if (user?.role === "parent") return "/family";
   return user?.role === "administrator"
     ? "/workspace/overview"
     : "/workspace/home";
 }
 export function canVisit(user, section) {
+  if (user?.role === "parent") return false;
   if (user?.role === "administrator" && adminLegacyDestination(section)) return true;
   return (user?.role === "administrator" ? adminNav : educatorNav).some(
     ([key]) => key === section,
@@ -375,7 +377,43 @@ export function worksheetHtml(material) {
       .replaceAll(">", "&gt;")
       .replaceAll('"', "&quot;")
       .replaceAll("'", "&#39;");
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><title>${escape(materialTitle(material))}</title><style>body{font-family:Arial,sans-serif;max-width:800px;margin:40px auto;padding:20px;line-height:1.6}h1{font-size:24px}li{break-inside:avoid;margin-bottom:25px}.option{margin:8px 0 8px 25px}@media print{body{margin:0}}</style><h1>${escape(materialTitle(material))}</h1><p>Grade ${escape(material.grade_level)} · LinguaKids</p><p>Name: _________________________ Date: __________________</p><ol>${(material.body?.questions || []).map((q) => `<li><strong>${escape(q.prompt)}</strong>${q.options.map((o, i) => `<div class="option">${String.fromCharCode(65 + i)}. ${escape(o.text)}</div>`).join("")}</li>`).join("")}</ol></html>`;
+  const questions = (material.body?.questions || []).map((question) => {
+    const choices = question.options.map((option, index) =>
+      `<li><span>${String.fromCharCode(65 + index)}.</span> ${escape(option.text)}</li>`
+    ).join("");
+    return `<li><strong>${escape(question.prompt)}</strong><ul class="choices">${choices}</ul></li>`;
+  }).join("");
+  const title = escape(materialTitle(material));
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${title}</title>
+  <style>
+    body { font: 16px/1.55 Arial, sans-serif; color: #253349; }
+    main { max-width: 760px; margin: 32px auto; padding: 0 16px; overflow-wrap: anywhere; }
+    header { padding-bottom: 14px; border-bottom: 2px solid #253349; }
+    header p, h1 { margin: 0; }
+    h1 { margin-top: 4px; font-size: 1.6rem; line-height: 1.25; }
+    .fields { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-top: 18px; }
+    .fields span { display: inline-block; flex: 1 1 180px; border-bottom: 1px solid #68758a; }
+    .questions { padding-left: 1.6em; }
+    .questions > li { break-inside: avoid; padding: 12px 0; border-top: 1px solid #ccd4df; }
+    .choices { list-style: none; padding: 0; margin: 6px 0 0; }
+    .choices li { display: grid; grid-template-columns: 1.4em 1fr; padding: 3px 0; }
+    @media print { main { max-width: none; margin: 0; padding: 0; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header><p>LinguaKids · Grade ${escape(material.grade_level)} · Worksheet</p><h1>${title}</h1></header>
+    <div class="fields"><span>Name</span><span>Date</span></div>
+    <p>Circle the letter of your answer for each question.</p>
+    <ol class="questions">${questions}</ol>
+  </main>
+</body>
+</html>`;
 }
 export function progressSummary(data) {
   const attempts = data.attempts || [],

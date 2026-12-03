@@ -344,7 +344,24 @@
   border-radius:12px;
   font-size:1rem;
 }
-.public-auth-refresh .field :is(input,select):focus-visible {
+.public-auth-refresh .field .password {
+  min-width:0;
+  border:1px solid #b7ceca;
+  border-radius:12px;
+  overflow:hidden;
+}
+.public-auth-refresh .field .password input {
+  border:0;
+  border-radius:0;
+  outline:0;
+}
+.public-auth-refresh .field .password:focus-within {
+  outline:3px solid #78b8aa;
+  outline-offset:2px;
+}
+.public-auth-refresh .field .password button { color:#285b60; font-weight:700; }
+.public-auth-refresh .field .password button:focus-visible { outline-offset:-4px; }
+.public-auth-refresh .field :is(input,select):not(.password input):focus-visible {
   outline:3px solid #ac8ae5;
   outline-offset:2px;
 }
@@ -362,4 +379,69 @@
 }
 @media (prefers-reduced-motion:reduce) {
   .public-auth-refresh .button { transition:none; }
+}
+
+.public-auth-refresh .enrollment-fields {
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  background: #f4fbf6;
+  border: 1px solid #c7e2d3;
+  border-radius: 16px;
+}
+.public-auth-refresh .enrollment-fields legend {
+  padding-inline: 6px;
+  color: #215846;
+  font-weight: 800;
+}
+.enrollment-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+.enrollment-grid .field { min-width: 0; }
+.public-auth-refresh .enrollment-grid select { width: 100%; min-height: 44px; }
+.enrollment-grid .field:last-child { grid-column: 1 / -1; }
+.enrollment-student-name { grid-column: 1 / -1; min-width: 0; }
+.enrollment-fields small { display: block; margin-top: 8px; color: #355e50; }
+/* Keep the email form and Google's separate sign-in action easy to scan. */
+.google-auth-option { display:grid; gap:10px; margin-block:18px 12px; }
+.google-auth-divider { display:flex; align-items:center; gap:10px; color:#6d617b; font-size:.83rem; }
+.google-auth-divider::before, .google-auth-divider::after { content:""; flex:1; height:1px; background:#e3dce9; }
+.google-continue {
+  display:flex; align-items:center; justify-content:center; gap:10px;
+  width:100%; min-height:48px; padding:9px 14px;
+  border:1px solid #747775; border-radius:24px; background:white; color:#1f1f1f;
+  font:500 .95rem/1.4 'Google Sans','Segoe UI',sans-serif; cursor:pointer;
+}
+.google-continue img { display:block; width:18px; height:18px; object-fit:contain; }
+.google-continue:hover { background:#f8faff; }
+.google-continue:focus-visible { outline:3px solid #7f58ce; outline-offset:3px; }
+.google-continue:disabled { opacity:.64; cursor:wait; }
+.auth-account-link { display:flex; min-height:44px; align-items:center; justify-content:center; margin-top:8px; font-weight:700; }
+
+@media (max-width: 760px) {
+  .public-auth-refresh .auth-aside { padding-top:max(12px, env(safe-area-inset-top)); }
+  .public-auth-refresh .auth-main {
+    padding-left:max(12px, env(safe-area-inset-left));
+    padding-right:max(12px, env(safe-area-inset-right));
+    padding-bottom:max(24px, env(safe-area-inset-bottom));
+  }
+  .public-auth-refresh .back-link { display:inline-flex; align-items:center; min-height:44px; margin-bottom:6px; }
+  .public-auth-emblem { display:none; }
+  .public-auth-refresh .auth-card h1 { max-width:24ch; font-size:clamp(1.6rem, 6vw, 2rem); }
+  .public-auth-refresh .auth-card > p { margin-bottom:16px; }
+  .public-auth-refresh .form-stack { gap:12px; }
+  .public-auth-refresh .checkbox { min-height:44px; font-size:.84rem; }
+  .public-auth-refresh .checkbox input { width:20px; height:20px; flex-shrink:0; }
+  .public-auth-refresh .password button { min-height:44px; font-size:.85rem; }
+  .public-auth-refresh .auth-links { justify-content:center; row-gap:3px; margin-top:14px; }
+  .public-auth-refresh .auth-links > a { display:inline-flex; align-items:center; min-height:44px; }
+}
+@media (max-width: 480px) {
+  .enrollment-grid { align-items:end; }
+  .enrollment-grid .field:nth-child(n+3) { grid-column:1 / -1; }
+}
+@media (max-width: 375px) {
+  .enrollment-grid { grid-template-columns:minmax(0,1fr); }
 }

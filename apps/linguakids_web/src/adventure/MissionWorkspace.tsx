@@ -25,12 +25,14 @@ type Props = {
   connection: ConnectionStatus;
   pairs: {en: string; fil: string}[];
   replay: boolean;
+  family?: boolean;
   onTranslate?: () => void;
+  onDictionary?: () => void;
   onBack: () => void;
   children: ReactNode;
 };
 
-type HeaderProps = Pick<Props, 'student'|'stars'|'connection'|'onBack'|'onTranslate'> & {
+type HeaderProps = Pick<Props, 'student'|'stars'|'connection'|'onBack'|'onTranslate'|'family'> & {
   title:string;
   completed:number;
   total:number;
@@ -38,7 +40,7 @@ type HeaderProps = Pick<Props, 'student'|'stars'|'connection'|'onBack'|'onTransl
   backDisabled?:boolean;
 };
 
-export function MissionHeader({student,stars,connection,title,completed,total,progressLabel,backDisabled,onBack,onTranslate}:HeaderProps) {
+export function MissionHeader({student,stars,connection,title,completed,total,progressLabel,backDisabled,onBack,onTranslate,family}:HeaderProps) {
   const language=useStudentLanguage()?.language??'fil';
   const en=language==='en';
   const percent=Math.round(100*completed/Math.max(1,total));
@@ -62,7 +64,7 @@ export function MissionHeader({student,stars,connection,title,completed,total,pr
       {onTranslate&&<button type="button" className="mission-wood-button" onClick={onTranslate}>{en?'Translator':'Tagasalin'}</button>}
       <button type="button" className="mission-wood-button" onClick={onBack} disabled={backDisabled}
         aria-label={en?'Back to map':'Bumalik sa mapa'}>← {en?'Map':'Mapa'}</button>
-      <span className="mission-connection" data-connection={connection} role="status"><i/><span>{en?({online:'Online · school records','offline-collection':'Offline collection active',offline:'Offline','awaiting-scoring':'Awaiting online score'})[connection]:connectionLabel[connection]}</span></span>
+      <span className="mission-connection" data-connection={connection} role="status"><i/><span>{family && connection==='online' ? (en?'Learning progress saved online':'Online · naka-save ang progreso') : en?({online:'Online · school records','offline-collection':'Offline collection active',offline:'Offline','awaiting-scoring':'Awaiting online score'})[connection]:connectionLabel[connection]}</span></span>
     </div>
   </header>;
 }
@@ -84,7 +86,7 @@ function checkpointFor(step:AdventureStep) {
   }
 }
 
-export function MissionWorkspace({student, mission, missionNumber, step, stars, connection, pairs, replay, onBack, onTranslate, children}: Props) {
+export function MissionWorkspace({student, mission, missionNumber, step, stars, connection, pairs, replay, family, onBack, onTranslate, onDictionary, children}: Props) {
   const language=useStudentLanguage()?.language??'fil';
   const say=(fil:string,en:string)=>language==='en'?en:fil;
   const activityHeading = useRef<HTMLHeadingElement>(null);
@@ -135,7 +137,7 @@ export function MissionWorkspace({student, mission, missionNumber, step, stars, 
         })}</ul>
       </details>;
   return <main className="mission-workspace" data-grade={student.grade_level} data-activity={activity} data-replay={replay} data-calm={Boolean(student.preferences?.reduced_motion)}>
-    <MissionHeader student={student} stars={stars} connection={connection} onBack={onBack} onTranslate={onTranslate}
+    <MissionHeader student={student} stars={stars} connection={connection} family={family} onBack={onBack} onTranslate={onTranslate}
       title={`${say('Misyon','Mission')} ${missionNumber} · ${mission.title}`} completed={mission.completed} total={mission.total}/>
 
     <div className="mission-deck" data-compact-trail={compactTrail}>
@@ -162,6 +164,11 @@ export function MissionWorkspace({student, mission, missionNumber, step, stars, 
                   say('Tingnan ang larawan at pakinggan ang mga salita.','Look at the picture and listen to the words.')}</p>
               </div>
               {pairs.length > 0 && <BentoWordPlay key={step.id} pairs={pairs} story={step.kind === 'story'}/>}
+              {onDictionary && <button type="button" className="mission-wood-button" onClick={event => {
+                const pocket = event.currentTarget.closest('details');
+                if (pocket) pocket.open = false;
+                onDictionary();
+              }}>{say('Buksan ang diksiyonaryo','Open dictionary')}</button>}
             </div>
             </details>
           </div>

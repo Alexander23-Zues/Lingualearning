@@ -72,7 +72,7 @@ it("keeps the public landing page available while a saved student lock protects 
   await screen.findByRole("heading", { name: /A little learning/ });
   window.location.hash = "#/workspace/ai";
   await screen.findByRole("heading", {
-    name: "Return to educator controls",
+    name: "Return to adult controls",
   });
   expect(window.location.hash).toBe("#/adult-unlock");
   expect(localStorage.getItem("linguakids.adult_locked")).toBe("true");

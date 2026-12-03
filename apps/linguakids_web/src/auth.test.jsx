@@ -69,7 +69,7 @@ it('keeps an active email after a password error without offering removed sectio
   fireEvent.change(screen.getByLabelText('Password',{exact:true}),{target:{value:'fixture-password'}});
   fireEvent.click(screen.getByRole('button',{name:'Log in'}));
   await screen.findByText('Incorrect email or password.');
-  expect(repo.signIn).toHaveBeenCalledExactlyOnceWith('teacher@school.edu.ph','fixture-password','educator');
+  expect(repo.signIn).toHaveBeenCalledExactlyOnceWith('teacher@school.edu.ph','fixture-password','learning-adult');
   expect(input.value).toBe('teacher@school.edu.ph');
 });
 it('explains that a former section login has been removed',async()=>{
@@ -93,27 +93,26 @@ it("blocks an incomplete educator login and registers a teacher with their own e
   await screen.findByText("Enter your complete email address.");
   expect(repo.signIn).not.toHaveBeenCalled();
 
-  fireEvent.click(screen.getByRole("link", { name: "Register as an educator" }));
-  await screen.findByRole("heading", { name: "Register as an educator" });
+  fireEvent.click(screen.getByRole("link", { name: "Create your LinguaKids account" }));
+  await screen.findByRole("heading", { name: "Create your LinguaKids account" });
   fireEvent.change(screen.getByLabelText("Full name"), { target: { value: " Demo Teacher " } });
   fireEvent.change(screen.getByLabelText("Email", { exact: true }), { target: { value: "teacher@school.edu.ph" } });
-  expect(screen.getByText("Manihala Elementary School")).toBeTruthy();
+  chooseSchool("educator", "Bansud", "110361");
   expect(screen.queryByLabelText("Teacher invitation code")).toBeNull();
-  expect(screen.getByText(/Teachers can choose the same grade/)).toBeTruthy();
   fireEvent.change(screen.getByRole("combobox", { name: "Grade you teach" }), { target: { value: "4" } });
   fireEvent.change(screen.getByLabelText("Password", { exact: true }), { target: { value: "Fixture-password!2" } });
   fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "Fixture-password!2" } });
   fireEvent.click(screen.getByRole("checkbox", { name: /use student profiles responsibly/ }));
   fireEvent.click(screen.getByRole("button", { name: "Create account & verify email" }));
   await screen.findByRole("heading", { name: "Check your email" });
-  expect(screen.getByText(/Registration successful! Please check your Gmail inbox/)).toBeTruthy();
+  expect(screen.getByText(/Registration successful! Check your inbox/)).toBeTruthy();
   expect(screen.getByText("teacher@school.edu.ph")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Resend confirmation email" }));
   await waitFor(() => expect(repo.resend).toHaveBeenCalledExactlyOnceWith("teacher@school.edu.ph"));
   fireEvent.click(screen.getByRole("link", { name: "Go to login" }));
   expect(repo.register).toHaveBeenCalledExactlyOnceWith({
     name: "Demo Teacher", email: "teacher@school.edu.ph", password: "Fixture-password!2",
-    school_name: "Manihala Elementary School", grade_levels: [4],
+    deped_school_id: "110361", signup_role: "educator", grade_levels: [4],
   });
   expect((await screen.findByRole("textbox", { name: "Email" })).value).toBe("teacher@school.edu.ph");
 });
@@ -207,7 +206,7 @@ it("requires a separate password login after a verified signup link", async () =
   expect((await screen.findAllByText(educator.name)).length).toBeGreaterThan(0);
   await waitFor(() => expect(window.location.hash).toBe("#/workspace/home"));
   fireEvent.click(screen.getByRole("button", { name: "Sign out", exact: true }));
-  await screen.findByRole("heading", { name: "Welcome back, educator" });
+  await screen.findByRole("heading", { name: "Welcome back to LinguaKids" });
   await waitFor(() => expect(window.location.hash).toBe("#/login"));
   expect(repo.signOut).toHaveBeenCalledTimes(1);
 });
@@ -237,17 +236,17 @@ it("keeps a signed-out visitor out of administrator data", async () => {
   window.location.hash = "#/workspace/ai";
   const repo = repository();
   render(<App repository={repo} />);
-  await screen.findByRole("heading", { name: "Welcome back, educator" });
+  await screen.findByRole("heading", { name: "Welcome back to LinguaKids" });
   expect(window.location.hash).toBe("#/login");
 });
 it("opens educator registration from the unlock page without clearing the device lock", async () => {
   localStorage.setItem("linguakids.adult_locked", "true");
   window.location.hash = "#/adult-unlock";
   render(<App repository={repository()} />);
-  fireEvent.click(await screen.findByRole("link", { name: "Register as an educator" }));
+  fireEvent.click(await screen.findByRole("link", { name: "Create your LinguaKids account" }));
   await screen.findByRole("textbox", { name: "Full name" });
   fireEvent.click(screen.getByRole("link", { name: "Already registered? Log in" }));
-  await screen.findByRole("heading", { name: "Return to educator controls" });
+  await screen.findByRole("heading", { name: "Return to adult controls" });
   expect(localStorage.getItem("linguakids.adult_locked")).toBe("true");
 });
 it("protects an active student session from account changes through registration", async () => {
@@ -256,8 +255,8 @@ it("protects an active student session from account changes through registration
   window.location.hash = "#/adult-unlock";
   const repo = repository();
   render(<App repository={repo} />);
-  fireEvent.click(await screen.findByRole("link", { name: "Register as an educator" }));
-  await screen.findByText(/exit the current student session/);
+  fireEvent.click(await screen.findByRole("link", { name: "Create your LinguaKids account" }));
+  await screen.findByText(/exit the current student session/i);
   expect(screen.queryByRole("textbox", { name: "Full name" })).toBeNull();
   expect(repo.register).not.toHaveBeenCalled();
 });
@@ -265,7 +264,7 @@ it("uses an active email when verifying educator controls", async () => {
   window.location.hash = "#/adult-unlock";
   const repo = repository();
   render(<App repository={repo} />);
-  fireEvent.change(await screen.findByRole("textbox", { name: "Educator email" }), {
+  fireEvent.change(await screen.findByRole("textbox", { name: "Account email" }), {
     target: { value: "teacher@school.edu.ph" },
   });
   fireEvent.change(screen.getByLabelText("Password", { exact: true }), { target: { value: "fixture-password" } });
@@ -278,7 +277,8 @@ it('offers every grade 1–6 without checking for existing teachers',async()=>{
   window.location.hash='#/register';const repo=repository();
   repo.registrationGrades=vi.fn(async()=>[1,2,3,4,5,6].map(grade_level=>({grade_level,occupied:grade_level===1})));
   render(<App repository={repo}/>);
-  const picker=await screen.findByRole('combobox',{name:'Grade you teach'});
+  fireEvent.change(await screen.findByRole('combobox',{name:'Account type'}),{target:{value:'educator'}});
+  const picker=screen.getByRole('combobox',{name:'Grade you teach'});
   expect(Array.from(picker.options).slice(1).map(option=>[option.value,option.disabled])).toEqual(
     [1,2,3,4,5,6].map(grade=>[String(grade),false]),
   );
@@ -305,10 +305,36 @@ it("lets a verified Google educator choose a grade and protect student mode with
   repo.finishGoogleSignup=vi.fn(async()=>({...google,name:"Teacher Google",role:"educator",status:"active",grade_levels:[6]}));
   render(<App repository={repo}/>);
   expect((await screen.findByLabelText("Full name")).value).toBe("Teacher Google");
+  chooseSchool("educator", "Bansud", "110361");
   fireEvent.change(screen.getByRole("combobox",{name:"Grade you teach"}),{target:{value:"6"}});
-  fireEvent.change(screen.getByLabelText("Classroom password"),{target:{value:"Fixture-river!27"}});
+  fireEvent.change(screen.getByLabelText("Account password"),{target:{value:"Fixture-river!27"}});
   fireEvent.change(screen.getByLabelText("Confirm password"),{target:{value:"Fixture-river!27"}});
-  fireEvent.click(screen.getByRole("button",{name:"Open my classroom"}));
-  await waitFor(()=>expect(repo.finishGoogleSignup).toHaveBeenCalledWith("Teacher Google",6,"Fixture-river!27"));
+  fireEvent.click(screen.getByRole("button",{name:"Open my account"}));
+  await waitFor(()=>expect(repo.finishGoogleSignup).toHaveBeenCalledWith({name:"Teacher Google",grade_levels:[6],signup_role:"educator",deped_school_id:"110361",password:"Fixture-river!27"}));
   await waitFor(()=>expect(window.location.hash).toBe("#/workspace/home"));
+});
+
+function chooseSchool(role, municipality, school) {
+  fireEvent.change(screen.getByRole("combobox", {name: "Account type"}), {target: {value: role}});
+  fireEvent.change(screen.getByRole("combobox", {name: "City or municipality"}), {target: {value: municipality}});
+  fireEvent.change(screen.getByRole("combobox", {name: "Elementary school"}), {target: {value: school}});
+}
+
+it("opens a parent's own learning missions and keeps the educator workspace guarded", async () => {
+  window.location.hash = "#/login";
+  const parent = {...user, role:"parent", name:"Fixture Parent", school_name:"Calapan Central School", grade_levels:[5]};
+  const repo = repository();
+  repo.signIn = vi.fn(async () => parent);
+  repo.snapshot = vi.fn();
+  repo.rpc = vi.fn(async () => ({token:"parent-child-fixture", child:{nickname:"Explorer", grade_level:5}}));
+  repo.studentRpc = vi.fn(async () => { throw new Error("Fixture learner session"); });
+  render(<App repository={repo}/>);
+  fireEvent.change(await screen.findByRole("textbox",{name:"Email"}),{target:{value:"parent@sample.edu.ph"}});
+  fireEvent.change(screen.getByLabelText("Password",{exact:true}),{target:{value:"Fixture-river!27"}});
+  fireEvent.click(screen.getByRole("button",{name:"Log in"}));
+  expect(screen.queryByRole("button",{name:"Open learning missions"})).toBeNull();
+  await waitFor(() => expect(window.location.hash).toBe("#/student"));
+  expect(repo.rpc).toHaveBeenCalledExactlyOnceWith("open_parent_learning_session");
+  expect(repo.snapshot).not.toHaveBeenCalled();
+  expect(JSON.parse(sessionStorage.getItem("linguakids.react.child")).family).toBe(true);
 });

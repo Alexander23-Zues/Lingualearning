@@ -37,7 +37,7 @@ export function ReadingGuideExample({language}) {
   </div>;
 }
 
-export function AdventureTutorial({student,stars,connection,onTranslate,onComplete,onClose}){
+export function AdventureTutorial({student,stars,connection,family,onTranslate,onComplete,onClose}){
   const [index,setIndex]=useState(0),[choice,setChoice]=useState(null);
   const language=useStudentLanguage()?.language??'fil';
   const en=language==='en';
@@ -53,7 +53,7 @@ export function AdventureTutorial({student,stars,connection,onTranslate,onComple
     if(!action.busy){stopSpeech();onClose();}
   }
   return <main className="mission-workspace tutorial-workspace" data-calm={Boolean(student.preferences?.reduced_motion)} lang={language}>
-    <MissionHeader student={student} stars={stars} connection={connection} onTranslate={onTranslate}
+    <MissionHeader student={student} stars={stars} connection={connection} family={family} onTranslate={onTranslate}
       title={en?'Tutorial':'Gabay sa Paglaro'} completed={index+1} total={pages.length}
       progressLabel={en?'Tutorial pages':'Mga pahina ng gabay'} onBack={close} backDisabled={action.busy}/>
     <div className="mission-deck tutorial-deck">
@@ -63,6 +63,9 @@ export function AdventureTutorial({student,stars,connection,onTranslate,onComple
             <img src={image} alt=""/>
           </div>
           <div className="tutorial-copy">
+            <div className="tutorial-dots" aria-hidden="true">
+              {pages.map((page,number)=><i key={page.image} data-current={number===index} data-visited={number<index}/>)}
+            </div>
             <h2 id="tutorial-title" ref={heading} tabIndex={-1}>{title}</h2>
             <p>{description}</p>
             {index===1 ? <ReadingGuideExample language={language}/> : <ListenButton text={description} language={language}>{en?'Listen':'Pakinggan'}</ListenButton>}

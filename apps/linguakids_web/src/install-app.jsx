@@ -12,6 +12,12 @@ const displayMode = window.matchMedia?.('(display-mode: standalone)');
 const mobileLayout = () => window.matchMedia?.('(max-width: 700px), (hover: none) and (pointer: coarse)')?.matches;
 const isAppleMobile = userAgent => /iPad|iPhone|iPod/i.test(userAgent) ||
   (/Macintosh/i.test(userAgent) && navigator.maxTouchPoints > 1);
+const embeddedBrowser = userAgent => /FBAN|FBAV|FB_IAB|FB4A|Messenger|Instagram|Line\//i.test(userAgent);
+
+function chromeInstallUrl() {
+  const home = new URL('/', window.location.origin);
+  return `intent://${home.host}/#Intent;scheme=${home.protocol.slice(0, -1)};package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(home.href)};end`;
+}
 
 function showOnce() {
   if (reminderSeen) return false;
@@ -52,6 +58,9 @@ function installState() {
 function InstallSteps() {
   const ua = navigator.userAgent;
   if (!window.isSecureContext) return <p className="install-steps">{uiText('Open the secure HTTPS address to install LinguaKids.')}</p>;
+  if (embeddedBrowser(ua)) return <p className="install-steps install-browser-note">
+    {uiText('Use the three-dot menu and choose Open in browser if the button does not open your browser.')}
+  </p>;
   if (isAppleMobile(ua)) return <ol className="install-steps">
     <li>{uiText('Open LinguaKids in Safari and tap')} <strong>{uiText('Share')}</strong>.</li>
     <li>{uiText('Choose')} <strong>{uiText('Add to Home Screen')}</strong>.</li>
@@ -77,12 +86,15 @@ export function InstallApp({autoShow = false}) {
   const [showSteps, setShowSteps] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const ua = navigator.userAgent;
+  const embedded = embeddedBrowser(ua);
+  const androidHandoff = embedded && /Android/i.test(ua);
   useEffect(() => {
     if (autoShow && window.isSecureContext && mobileLayout() && state !== 'installed' && showOnce()) {
-      setShowSteps(isAppleMobile(navigator.userAgent));
+      setShowSteps(isAppleMobile(ua) || embedded);
       setOpen(true);
     }
-  }, [autoShow, state]);
+  }, [autoShow, state, ua, embedded]);
   if (state === 'installed') return null;
 
   async function promptInstall() {
@@ -116,26 +128,40 @@ export function InstallApp({autoShow = false}) {
   function begin() {
     showOnce();
     setMessage('');
-    setShowSteps(state === 'manual');
-    if (mobileLayout() || state === 'manual') setOpen(true);
-    else void promptInstall();
+    void promptInstall();
+  }
+
+  async function copyAppLink() {
+    const home = new URL('/', window.location.origin).href;
+    try {
+      await navigator.clipboard.writeText(home);
+      setMessage('App link copied. Paste it into your browser.');
+    } catch {
+      setMessage(home);
+    }
   }
 
   return <>
     <Button type="button" variant="secondary" icon="download" className="install-entry"
-      disabled={busy} onClick={begin}>{uiText('Install app')}</Button>
+      disabled={busy} onClick={begin}>{uiText(embedded ? 'Install options' : 'Install app')}</Button>
     {open && <Modal title={<><BrandMark className="install-app-symbol" />{uiText('Install LinguaKids')}</>}
       className="install-app-sheet" onClose={() => setOpen(false)}>
-      <p>{uiText('Add LinguaKids to your device for quick access and a dedicated app window.')}</p>
-      {state === 'ready' || busy || !showSteps ? <ul className="install-benefits">
+      <p>{uiText(embedded && state !== 'ready' && !busy
+        ? 'Open LinguaKids in your phone’s browser to install it.'
+        : 'Add LinguaKids to your device for quick access and a dedicated app window.')}</p>
+      {state === 'ready' || busy || (!showSteps && !embedded) ? <ul className="install-benefits">
         <li><Icon name="check" size={17}/>{uiText('Open LinguaKids directly from your device.')}</li>
         <li><Icon name="check" size={17}/>{uiText('Use the Offline Library after saving it.')}</li>
       </ul> : <InstallSteps/>}
       {message && <p role="status">{uiText(message)}</p>}
       <div className="install-actions">
         <Button type="button" variant="secondary" onClick={() => setOpen(false)}>{uiText('Not now')}</Button>
-        {(state === 'ready' || busy || !showSteps) &&
+        {(state === 'ready' || busy || (!showSteps && !embedded)) &&
           <Button type="button" icon="download" onClick={promptInstall} disabled={busy}>{uiText(busy ? 'Opening install prompt…' : 'Install app')}</Button>}
+        {embedded && state !== 'ready' && !busy && <>
+          <Button type="button" variant={androidHandoff ? 'secondary' : ''} onClick={copyAppLink}>{uiText('Copy app link')}</Button>
+          {androidHandoff && <a className="button" href={chromeInstallUrl()}>{uiText('Open in Chrome')}</a>}
+        </>}
       </div>
     </Modal>}
   </>;

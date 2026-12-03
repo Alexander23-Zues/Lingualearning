@@ -2,7 +2,8 @@ import { createClient } from "@supabase/supabase-js";
 import { educatorLoginEmail, isSectionLogin, requireMailbox } from './section-logins';
 import { requireStrongPassword } from "./account-password";
 
-export const schoolName = "Manihala Elementary School";
+import { requireEnrollment } from "./enrollment";
+import { openGooglePopup } from "./google-oauth";
 
 const authStorageKey = "linguakids.react.auth";
 const verifyEmailMessage = "Please verify your email address before logging in.";
@@ -77,30 +78,52 @@ export function createRepository(config) {
       localStorage.removeItem(authStorageKey);
     }
   }
+  async function exchangeGoogleCode(code) {
+    const {data, error} = await client.auth.exchangeCodeForSession(code);
+    if (error) return null;
+    if (data.session && data.user?.email_confirmed_at && data.user.identities?.some(identity => identity.provider === "google")) {
+      return data.session;
+    }
+    await clearLocalLinkSession();
+    return null;
+  }
+  async function finishEmailConfirmation(session, account) {
+    if (session && account?.email_confirmed_at) {
+      const confirmed = await lookupProfile(account.id).catch(() => null);
+      if (confirmed?.role === "parent" && confirmed.status === "active") {
+        return {type:"parent-confirmed"};
+      }
+    }
+    await clearLocalLinkSession();
+    return account?.email_confirmed_at
+      ? {type:"confirmed", email:account.email}
+      : {type:"link-error"};
+  }
   async function resolveEmailLink() {
-    if (googleCallback && (authLinkError || !authCode)) return { type: "google-error" };
+    if (googleCallback) {
+      const session = !authLinkError && authCode && await exchangeGoogleCode(authCode);
+      return {type: session ? "google" : "google-error"};
+    }
     if (authLinkError) return { type: authLinkType === "recovery" ? "recovery-error" : "link-error" };
     if (implicitSignupToken) {
-      const { data, error } = await client.auth.getUser(implicitSignupToken);
-      if (error || !data.user?.email_confirmed_at) return { type: "link-error" };
-      await clearLocalLinkSession();
-      return { type: "confirmed", email: data.user.email };
+      const {data, error} = await client.auth.getUser(implicitSignupToken);
+      if (error || !data.user?.email_confirmed_at) return {type:"link-error"};
+      const refreshToken = callbackHash.get("refresh_token");
+      if (refreshToken) {
+        const verified = await client.auth.setSession({access_token:implicitSignupToken, refresh_token:refreshToken});
+        if (!verified.error && verified.data.session?.user.id === data.user.id) {
+          return finishEmailConfirmation(verified.data.session, data.user);
+        }
+      }
+      return finishEmailConfirmation(null, data.user);
     }
     const { data, error } = await client.auth.exchangeCodeForSession(authCode);
-    if (error) return { type: googleCallback ? "google-error" : "link-error" };
+    if (error) return { type: "link-error" };
     if (data.redirectType === "recovery" || readMarker(data.session)) {
       markRecovery(data.session);
       return null;
     }
-    if (googleCallback) {
-      if (data.user?.email_confirmed_at && data.user.identities?.some(identity => identity.provider === "google"))
-        return { type: "google" };
-      await clearLocalLinkSession();
-      return { type: "google-error" };
-    }
-    const verified = data.user?.email_confirmed_at;
-    await clearLocalLinkSession();
-    return verified ? { type: "confirmed", email: data.user.email } : { type: "link-error" };
+    return finishEmailConfirmation(data.session, data.user);
   }
   function cleanEmailLink() {
     const url = new URL(window.location.href);
@@ -123,16 +146,16 @@ export function createRepository(config) {
     }
   };
   const rpc = (name, parameters = {}) => unwrap(client.rpc(name, parameters));
-  const profile = async (session) => {
+  const lookupProfile = id => unwrap(
+    client.from("profiles")
+      .select("id,email,name,role,status,school_name,grade_levels,account_kind,teacher_approved_at,registered_grade")
+      .eq("id", id)
+      .maybeSingle(),
+  );
+  const profile = async session => {
     if (!session?.user?.email_confirmed_at) return null;
     await rpc("claim_initial_administrator").catch(() => {});
-    return unwrap(
-      client
-        .from("profiles")
-        .select("id,email,name,role,status,school_name,grade_levels,account_kind,teacher_approved_at,registered_grade")
-        .eq("id", session.user.id)
-        .maybeSingle(),
-    );
+    return lookupProfile(session.user.id);
   };
   async function api(path, body, { student = false, signal } = {}) {
     const headers = {};
@@ -271,31 +294,59 @@ export function createRepository(config) {
       const {error}=await client.auth.signOut({scope:'local'});
       if(error)throw new Error('Teacher sign-out could not be confirmed. Retry before handing this device to the learner.');
     },
-    async signInWithGoogle() {
+    async signInWithGoogle(signal) {
       const redirect = new URL(config.AUTH_REDIRECT_URL || window.location.origin);
       redirect.hash = "";
       redirect.searchParams.set("auth", "google");
-      await unwrap(client.auth.signInWithOAuth({provider: "google", options: {
-        redirectTo: redirect.href, queryParams: {prompt: "select_account"},
-      }}));
+      const options = {redirectTo:redirect.href, queryParams:{prompt:"select_account"}};
+      const popup = openGooglePopup(redirect);
+      if (!popup) {
+        await unwrap(client.auth.signInWithOAuth({provider:"google", options}));
+        return;
+      }
+      try {
+        const {url} = await unwrap(client.auth.signInWithOAuth({provider:"google", options:{...options, skipBrowserRedirect:true}}));
+        if (!url) throw new Error("Could not open Google sign-in. Please try again.");
+        const callback = await popup.complete(url, signal);
+        if (!callback) return;
+        if (callback.failed || !callback.code) throw new Error("Google sign-in did not finish. You can try again.");
+
+        resolvingEmailLink = true;
+        let session;
+        try {
+          session = await exchangeGoogleCode(callback.code);
+        } finally {
+          resolvingEmailLink = false;
+        }
+        if (!session) throw new Error("Google sign-in did not finish. You can try again.");
+        state = {session, recovery:false, error:null, emailCallback:{type:"google"}};
+        listeners.forEach(listener => listener(state));
+      } finally {
+        popup.close();
+      }
     },
-    async finishGoogleSignup(name, grade, password) {
+    async finishGoogleSignup({name, grade_levels, signup_role, deped_school_id, password, student_name}) {
       const session = (await unwrap(client.auth.getSession())).session;
       if (!session?.user?.email_confirmed_at || session.user.app_metadata?.provider !== "google")
-        throw new Error("Sign in with Google to finish your educator profile.");
-      if (await profile(session)) throw new Error("Your educator profile is already set up. Return to login.");
-      if (!name || name.length > 160 || !Number.isInteger(grade) || grade < 1 || grade > 6)
-        throw new Error("Enter your full name and choose a grade from 1 to 6.");
-      requireStrongPassword(password);
-      await unwrap(client.auth.updateUser({password}));
-      await rpc("finish_google_educator_signup", {p_full_name:name, p_grade:grade});
+        throw new Error("Sign in with Google to finish your profile.");
+      if (await profile(session)) throw new Error("Your profile is already set up. Return to login.");
+      if (!name || name.length > 160) throw new Error("Enter your full name (up to 160 characters).");
+      requireEnrollment({grade_levels, signup_role, deped_school_id, student_name});
+      if (signup_role === "educator") {
+        requireStrongPassword(password);
+        await unwrap(client.auth.updateUser({password}));
+      }
+      await rpc("finish_google_school_signup", {
+        p_full_name:name, p_grade:grade_levels[0], p_role:signup_role, p_school_id:deped_school_id,
+        ...(signup_role === "parent" ? {p_student_name:student_name} : {}),
+      });
       await rpc("record_account_event", {p_event:"session_started"}).catch(()=>{});
       return profile(session);
     },
     async signIn(email, password, role) {
       if(role === 'administrator' && isSectionLogin(email))
         throw new Error('This section login has been removed. Use an active account email.');
-      const loginEmail = role === 'educator' ? educatorLoginEmail(email) : email.trim();
+      const loginEmail = ['educator', 'learning-adult'].includes(role) ? educatorLoginEmail(email) : email.trim();
       let result;
       try {
         result = await unwrap(
@@ -316,11 +367,15 @@ export function createRepository(config) {
         if (!result.session?.user?.email_confirmed_at) throw new Error(verifyEmailMessage);
         const user = await profile(result.session);
         if (!user) throw new Error("Continue with Google to finish setting up your account.");
-        if (user.status !== "active" || (role && user.role !== role)) {
+        const permitted = role === "learning-adult"
+          ? ["educator", "parent"].includes(user.role)
+          : !role || user.role === role;
+        if (user.status !== "active" || !permitted) {
           throw new Error(
             user.status !== "active"
               ? "This account is suspended. Contact your administrator."
-              : `Use an ${role} account on this page.`,
+              : role === "learning-adult" ? "Use a parent or educator account on this page."
+                : `Use an ${role} account on this page.`,
           );
         }
         await rpc("record_account_event", { p_event: "session_started" });
@@ -334,11 +389,10 @@ export function createRepository(config) {
       await rpc("record_account_event", { p_event: "session_ended" }).catch(() => {});
       await unwrap(client.auth.signOut({ scope: "local" }));
     },
-    register({ name, email, password, grade_levels }) {
+    register({ name, email, password, grade_levels, signup_role, deped_school_id, student_name }) {
       requireMailbox(email);
       const setupInvite=config.ADMIN_SETUP_EMAIL && email.trim().toLowerCase()===config.ADMIN_SETUP_EMAIL.toLowerCase();
-      if(!setupInvite && (!Array.isArray(grade_levels)||grade_levels.length!==1||![1,2,3,4,5,6].includes(grade_levels[0])))
-        throw new Error('Choose one grade for this educator account.');
+      if (!setupInvite) requireEnrollment({grade_levels, signup_role, deped_school_id, student_name});
       name = (name || "").trim();
       if (!name || name.length > 160) throw new Error("Enter your full name (up to 160 characters).");
       requireStrongPassword(password);
@@ -348,7 +402,11 @@ export function createRepository(config) {
           password,
           options: {
             emailRedirectTo: config.AUTH_REDIRECT_URL || window.location.origin,
-            data: { name, school_name: schoolName, grade_levels },
+            data: {
+              name, grade_levels,
+              ...(setupInvite ? {} : {signup_role, deped_school_id}),
+              ...(!setupInvite && signup_role === "parent" ? {student_name} : {}),
+            },
           },
         }),
       ).then(async result => {
@@ -443,14 +501,15 @@ export function createRepository(config) {
           .from("educator_preferences")
           .select("*")
           .eq("educator_id", id)
-          .single(),
+          .maybeSingle(),
       ),
     savePreferences: (id, values) =>
       unwrap(
         client
           .from("educator_preferences")
-          .update(values)
-          .eq("educator_id", id),
+          .upsert({educator_id:id, ...values}, {onConflict:"educator_id"})
+          .select("locale,text_scale,reduced_motion,muted")
+          .single(),
       ),
   };
 }

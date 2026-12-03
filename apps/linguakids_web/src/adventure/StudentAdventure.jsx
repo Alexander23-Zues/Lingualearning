@@ -7,6 +7,7 @@ import {DailyTranslationMedals,useDailyPractice} from '../translation-practice';
 import {AdventureMap} from './AdventureMap';
 import {Button,Loading,Notice,Modal} from '../ui';
 import {MissionCelebration} from './StudentRewards';
+import {FamilyProgress} from './FamilyProgress';
 import {MissionWorkspace} from './MissionWorkspace';
 import {errorText} from '../domain';
 import {uiText} from '../i18n';
@@ -16,11 +17,11 @@ import {DailyPracticeReminder,showActivitySuccess} from './student-alerts';
 
 export function StudentAdventure({Reader}){
   const {child}=useApp();
-  return <StudentLanguageProvider key={child?.child?.id} learnerId={child?.child?.id}><AdventureContent Reader={Reader}/></StudentLanguageProvider>;
+  return <StudentLanguageProvider key={child?.child?.id} learnerId={child?.child?.id} family={child?.family}><AdventureContent Reader={Reader}/></StudentLanguageProvider>;
 }
 function AdventureContent({Reader}){
   const {language}=useStudentLanguage();
-  const {repository,child,locked,childSession}=useApp();
+  const {repository,child,locked,childSession,endFamilyLearning}=useApp();
   const navigate=useNavigate();
   const [params,setParams]=useSearchParams();
   const [state,setState]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(false);
@@ -52,13 +53,15 @@ function AdventureContent({Reader}){
     try{
       const result=await repository.studentRpc('student_adventure_state',{},child.token);
       if(current!==request.current||scope.current!==token)return;
+      if(child.family && result?.home_curriculum !== true)
+        throw new Error(uiText('Home missions are unavailable right now. Try again shortly.'));
       if(!result?.adventure)throw new Error('The adventure is not prepared yet. Ask your teacher to reopen your learning profile.');
       const badges=result.rewards?.mission_badges||[],ids=new Set(badges.map(b=>`${b.grade_level}:${b.id}`));
       if(seenAwards.current){const added=badges.filter(b=>!seenAwards.current.has(`${b.grade_level}:${b.id}`));if(added.length)setEarned(added);}
       seenAwards.current=ids;setState(result);return result;
     }catch(e){if(current===request.current&&scope.current===token)setError(errorText(e));}
     finally{if(current===request.current&&scope.current===token)setLoading(false);}
-  },[repository,child?.token]);
+  },[repository,child?.token,child?.family]);
   useEffect(()=>{
     scope.current=child?.token;
     setState(null);setSelected(null);setShowTutorial(false);setEarned([]);setRewardResult(null);seenAwards.current=null;
@@ -134,8 +137,14 @@ function AdventureContent({Reader}){
     }
     setShowTutorial(false);
   }
-  const backToTeacher=()=>{stopSpeech();navigate('/adult-unlock');};
-  if(!child||!state)return <main className="startup-error"><Loading text="Opening your adventure…"/>{error&&<><Notice error>{error}</Notice><Button onClick={load} disabled={loading}>Try again</Button></>}<Button variant="secondary" onClick={backToTeacher}>← Back to teacher</Button></main>;
+  const leaveLearning=()=>{
+    stopSpeech();
+    if (child?.family) {
+      endFamilyLearning();
+      navigate('/login?mode=family',{replace:true});
+    } else navigate('/adult-unlock');
+  };
+  if(!child||!state)return <main className="startup-error"><Loading text="Opening your adventure…"/>{error&&<><Notice error>{error}</Notice><Button onClick={load} disabled={loading}>Try again</Button></>}<Button variant="secondary" onClick={leaveLearning}>{child?.family ? uiText('Log out') : '← Back to teacher'}</Button></main>;
   const pending=state.adventure.stages.some(s=>s.steps.some(step=>step.status==='pending_online_scoring'));
   const connection=pending?'awaiting-scoring':repository.collection?'offline-collection':online?'online':'offline';
   const mission=selected&&state.adventure.stages.find(stage=>stage.id===selected.missionId);
@@ -169,11 +178,12 @@ function AdventureContent({Reader}){
     </Modal>}
     {!mission&&!showTutorial&&<AdventureMap onTranslate={()=>setTranslationText('')} student={child.child} adventure={state.adventure} stars={state.stars||0} rewards={state.rewards} connection={connection}
       reducedMotion={reducedMotion} translationMedals={<DailyTranslationMedals progress={dailyProgress} language={language}/>}
-      onStart={start} openActiveStep onTeacher={backToTeacher} onTutorial={()=>{setError('');setShowTutorial(true);}} onRefresh={load} busy={loading} error={error}
+      onStart={start} openActiveStep onTeacher={leaveLearning} family={child.family}
+      familyProgress={child.family ? <FamilyProgress adventure={state.adventure} daily={dailyProgress}/> : undefined} onTutorial={()=>{setError('');setShowTutorial(true);}} onRefresh={load} busy={loading} error={error}
       onReplay={(step,stage)=>{if(step.status==='completed')openStep(step,stage,true);}}/>}
-    {showTutorial&&<AdventureTutorial student={child.child} stars={state.stars||0} connection={connection}
+    {showTutorial&&<AdventureTutorial family={child.family} student={child.child} stars={state.stars||0} connection={connection}
       onTranslate={()=>setTranslationText('')} onComplete={finishTutorial} onClose={()=>setShowTutorial(false)}/>}
-    {selected&&mission&&<MissionWorkspace onTranslate={()=>setTranslationText('')} student={child.child} mission={mission}
+    {selected&&mission&&<MissionWorkspace family={child.family} onTranslate={()=>setTranslationText('')} student={child.child} mission={mission}
       missionNumber={state.adventure.stages.indexOf(mission)+(state.adventure.tutorial_status?2:1)}
       step={selected.step} stars={state.stars||0} connection={connection} replay={selected.replay} pairs={lessonWords} onBack={returnToMap}>
         {error&&<Notice error>{error}</Notice>}

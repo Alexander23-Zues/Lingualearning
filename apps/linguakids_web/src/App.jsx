@@ -1,6 +1,6 @@
 import { AccountModeBanner } from './grade-admissions';
 import { uiText, useUiLanguage } from "./i18n";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   HashRouter,
   Link,
@@ -23,32 +23,55 @@ import {
 import { CollectionBanner, CollectionCapture, CollectionPage } from "./collection";
 import { Presentation, WorkspacePage, WorkspaceShell } from "./workspace";
 import { StudentPage } from "./reader";
-import { Button, Loading, Notice } from "./ui";
+import { FamilyHome } from "./family-home";
+import { InstallApp } from "./install-app";
+import { Brand, Button, Loading, Notice, Select, useAction } from "./ui";
 
 function PreviewAccess() {
   useUiLanguage();
-  const { repository } = useApp(),
+  const { repository, user, locked, lock, childSession } = useApp(),
     navigate = useNavigate();
+  const {pathname} = useLocation();
+  const action = useAction();
+  const [requestedRole,setRequestedRole] = useState(null);
+  const [homeGrade,setHomeGrade] = useState(1);
+  useEffect(()=>{
+    if(!requestedRole || user?.role!==requestedRole) return;
+    navigate(requestedRole==="parent" ? "/family" : requestedRole==="administrator" ? "/workspace/overview" : "/workspace/home");
+  },[requestedRole,user?.role,navigate]);
+  function openPreview(role, grade) {
+    return action.run(async () => {
+      if (locked) {
+        childSession(null);
+        lock(false);
+      }
+      await repository.enterPreview(role, grade);
+      setRequestedRole(role);
+    });
+  }
   return (
     <div className="preview-access panel">
-      <h1>{uiText("LinguaKids")}</h1>
+      <h1><Brand /></h1>
       <p>{uiText("Choose your workspace for local testing.")}</p>
       <div className="actions">
         {["educator", "administrator"].map((role) => (
           <Button
             key={role}
-            onClick={async () => {
-              await repository.enterPreview(role);
-              navigate(
-                role === "administrator"
-                  ? "/workspace/overview"
-                  : "/workspace/home",
-              );
-            }}
+            disabled={action.busy || Boolean(requestedRole)}
+            onClick={() => openPreview(role)}
           >{uiText(role === 'educator' ? 'Educator' : 'Administrator')}
           </Button>
         ))}
+        <InstallApp autoShow={!locked && pathname === '/login'}/>
       </div>
+      <div className="actions">
+        <Select label="Home learning grade" value={homeGrade}
+          onChange={event => setHomeGrade(Number(event.target.value))}
+          values={[1,2,3,4,5,6].map(grade => [grade, uiText("Grade {0}", [grade])])} />
+        <Button variant="secondary" icon="home" disabled={action.busy || Boolean(requestedRole)}
+          onClick={() => openPreview("parent", homeGrade)}>{uiText("Learn at home")}</Button>
+      </div>
+      {action.error && <Notice error>{action.error}</Notice>}
     </div>
   );
 }
@@ -62,7 +85,7 @@ function PublicAccount({ children, registration = false }) {
 }
 function AppRoutes() {
   useUiLanguage();
-  const { ready, recovery, emailCallback, setEmailCallback, repository, locked } = useApp(),
+  const { ready, recovery, emailCallback, setEmailCallback, repository, locked, child } = useApp(),
     location = useLocation(),
     navigate = useNavigate();
   useEffect(() => {
@@ -71,7 +94,12 @@ function AppRoutes() {
     if (locked) return;
     const adminSetupEmail = repository.config?.ADMIN_SETUP_EMAIL;
     const admin = adminSetupEmail && adminSetupEmail.toLowerCase() === emailCallback.email?.toLowerCase();
-    navigate(emailCallback.type === "google" ? "/google-setup" : emailCallback.type === "recovery-error" ? "/forgot-password?expired=1" : admin ? "/admin-login" : "/login", {
+    const authDestination = {
+      google: "/google-setup",
+      "parent-confirmed": "/family",
+      "recovery-error": "/forgot-password?expired=1",
+    };
+    navigate(authDestination[emailCallback.type] ?? (admin ? "/admin-login" : "/login"), {
       replace: true,
       state: {
         educatorLogin: emailCallback.email,
@@ -141,8 +169,9 @@ function AppRoutes() {
         />
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />
-        <Route path="/adult-unlock" element={<AdultUnlock />} />
+        <Route path="/adult-unlock" element={locked && child?.family ? <Navigate to="/student" replace /> : <AdultUnlock />} />
         <Route path="/student" element={<StudentPage />} />
+        <Route path="/family" element={<FamilyHome />} />
         <Route path="/presentation" element={<Presentation />} />
         <Route path="/workspace/reading" element={<Navigate to="/workspace/stories" replace />} />
         <Route path="/workspace/:section" element={<WorkspaceShell />}>

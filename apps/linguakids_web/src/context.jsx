@@ -11,6 +11,7 @@ import { scopeWorkspace } from './grade-scope';
 import { errorText } from "./domain";
 import { educatorLoginEmail } from "./section-logins";
 import { configureSpeech, stopSpeech } from './speech';
+import { normalizePreferences } from "./preferences";
 
 const Context = createContext(null);
 export function useApp() {
@@ -101,7 +102,7 @@ export function AppProvider({ repository, children }) {
       });
   }, [session, repository]);
   const refresh = useCallback(async () => {
-    if (!user || user.status !== "active" || locked || recovery) return;
+    if (!user || user.role === "parent" || user.status !== "active" || locked || recovery) return;
     const current = ++snapshotVersion.current;
     setLoading(true);
     setDataError("");
@@ -118,7 +119,7 @@ export function AppProvider({ repository, children }) {
     }
   }, [repository, user, locked, recovery]);
   useEffect(() => {
-    if (locked || user?.status !== "active") return;
+    if (locked || user?.role === "parent" || user?.status !== "active") return;
     const retry = () => refresh();
     window.addEventListener("online", retry);
     window.addEventListener("focus", retry);
@@ -129,6 +130,7 @@ export function AppProvider({ repository, children }) {
   }, [refresh, locked, user?.status]);
   useEffect(() => {
     let active = true;
+    if (locked && child?.family) return;
     if (!user) {
       document.documentElement.style.fontSize = "16px";
       document.documentElement.dataset.muted = "false";
@@ -136,11 +138,13 @@ export function AppProvider({ repository, children }) {
       setUiLanguage("en");
       return;
     }
+    if (user.role === "parent") return;
     repository
       .preferences(user.id)
-      .then((prefs) => {
+      .then((saved) => {
         if (!active) return;
-        document.documentElement.style.fontSize = `${Math.max(0.8, Math.min(2, Number(prefs.text_scale) || 1)) * 16}px`;
+        const prefs = normalizePreferences(saved);
+        document.documentElement.style.fontSize = `${prefs.text_scale * 16}px`;
         document.documentElement.dataset.reducedMotion = String(
           !!prefs.reduced_motion,
         );
@@ -151,7 +155,7 @@ export function AppProvider({ repository, children }) {
     return () => {
       active = false;
     };
-  }, [repository, user?.id]);
+  }, [repository, user?.id, locked, child?.family]);
   useEffect(() => {
     snapshotVersion.current++;
     setData(null);
@@ -183,10 +187,11 @@ export function AppProvider({ repository, children }) {
     return()=>{active=false;};
   },[ready,clearingLegacyAdult,repository,child?.token,session?.user.id]);
   async function openStudent(id, activityId) {
-    const opened = await repository.rpc("open_child_session", {
-      p_child_id: id,
-    });
+    const opened = user.role === "parent"
+      ? await repository.rpc("open_parent_learning_session")
+      : await repository.rpc("open_child_session", {p_child_id: id});
     opened.owner_id = user.id;
+    if (user.role === "parent") opened.family = true;
     if (activityId) opened.initial_activity_id = activityId;
     try {
       if(repository.suspendAdultForStudent)await repository.suspendAdultForStudent();
@@ -198,6 +203,15 @@ export function AppProvider({ repository, children }) {
     lock(true);
     return opened;
   }
+  function endFamilyLearning() {
+    if (!child?.family) return;
+    const token = child.token;
+    childSession(null);
+    lock(false);
+    setAuthError("");
+    stopSpeech();
+    void repository.studentRpc("close_child_session", {}, token).catch(() => {});
+  }
   async function unlock(email, password) {
     unlocking.current=true;
     try {
@@ -208,7 +222,7 @@ export function AppProvider({ repository, children }) {
       child.owner_id !== profile.id &&
       profile.role !== "administrator"
     )
-      throw new Error("Use the educator account that opened this profile.");
+      throw new Error(child?.family ? "Use the parent account that opened this profile." : "Use the educator account that opened this profile.");
     if (child) {
       try {
         await repository.studentRpc("close_child_session", {}, child.token);
@@ -251,6 +265,7 @@ export function AppProvider({ repository, children }) {
         child,
         childSession,
         openStudent,
+        endFamilyLearning,
         unlock,
         data,
         loading,

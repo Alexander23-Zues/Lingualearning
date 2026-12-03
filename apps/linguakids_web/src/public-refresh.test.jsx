@@ -12,8 +12,8 @@ async function mount(role) {
 }
 it('provides real educator entry points and keeps admin access available in the footer',async()=>{
   await mount();
-  expect(screen.getByRole('link',{name:'Educator login',exact:true}).getAttribute('href')).toBe('#/login');
-  expect(screen.getByRole('link',{name:'Start teaching',exact:true}).getAttribute('href')).toBe('#/register');
+  expect(screen.getByRole('link',{name:'Parent or educator login',exact:true}).getAttribute('href')).toBe('#/login');
+  expect(screen.getByRole('link',{name:'Start learning',exact:true}).getAttribute('href')).toBe('#/register');
   expect(screen.getByRole('link',{name:'Administrator access',exact:true}).getAttribute('href')).toBe('#/admin-login');
   expect(screen.getByRole('link',{name:'Let’s get started',exact:true}).getAttribute('href')).toBe('#/register');
 });

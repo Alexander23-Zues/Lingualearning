@@ -1,8 +1,8 @@
-import {schoolName} from "./repository";
-import {InstallApp} from "./install-app";
+import {EnrollmentFields, readEnrollment} from "./enrollment";
+import {GoogleContinue} from "./google-continue";
+import { InstallApp } from "./install-app";
 import { uiText, useUiLanguage } from "./i18n";
 import { useEffect, useRef, useState } from "react";
-import { AnimalScene } from './art';
 import {
   Link,
   Navigate,
@@ -46,47 +46,34 @@ export function Landing() {
           <a href="#/" onClick={scroll('questions')}>{uiText("FAQs")}</a>
         </nav>
         <Link className="button secondary" to={user ? homeFor(user) : "/login"}>
-          {user ? uiText("My workspace") : uiText("Educator login")}
+          {user ? uiText("My workspace") : uiText("Parent or educator login")}
           <Icon name="arrow" />
         </Link>
       </header>
       <main id="public-main" tabIndex={-1}>
         <section className="hero">
           <div className="hero-copy">
-            <span className="eyebrow">
-              <span className="dot" />{uiText(" LITTLE LEARNERS. BIG POSSIBILITIES.")}</span>
+            <span className="eyebrow"><Icon name="book" size={16} />{uiText("English + Filipino")} <span aria-hidden="true">·</span> {uiText("Grades 1–6")}</span>
             <h1>{uiText("A little learning.")}<br />{uiText("A world of ")}<span>{uiText("possibilities.")}</span>
             </h1>
             <p>{uiText("English and Filipino come to life through stories, playful practice, and moments of discovery. Made for Grades 1–6. Guided by you.")}</p>
             <div className="actions">
-              <Link className="button" to="/register">{uiText("Start teaching ")}<Icon name="arrow" />
+              <Link className="button" to="/register">{uiText("Start learning ")}<Icon name="arrow" />
               </Link>
-              <a
-                className="button secondary"
-                href="#/"
-                onClick={scroll("learn")}
-              >{uiText("Explore the learning")}</a>
+              <Link className="button secondary" to="/family"><Icon name="home"/>{uiText("Learn at home")}</Link>
               <InstallApp autoShow/>
             </div>
-            <div className="hero-notes">
-              <span><Icon name="check" size={16}/>{uiText(" English + Filipino")}</span>
-              <span><Icon name="users" size={16}/>{uiText(" Grades 1–6")}</span>
-              <span><Icon name="shield" size={16}/>{uiText(" Educator-guided")}</span>
+          </div>
+          <div className="public-hero-cover" aria-hidden="true">
+            <img src="/assets/landing-reading-garden-v1.webp" alt="" width={1672} height={941} fetchPriority="high"/>
+            <div className="public-word-sample">
+              <span lang="en">Hello!</span>
+              <Icon name="translate" size={22}/>
+              <span lang="fil">Kumusta!</span>
             </div>
           </div>
-          <div className="learning-playground" aria-hidden="true">
-            <div className="playground-orbit" />
-            <span className="playground-star">✦</span>
-            <span className="playground-sun">☀</span>
-            <div className="playground-letters"><span>A</span><span>B</span><span>C</span></div>
-            <div className="playground-book"><div className="playground-book-art"><AnimalScene scene={0} label="" /></div><div className="playground-book-title"><Icon name="book" size={20}/><strong>{uiText("Read & discover")}</strong><span>01</span></div></div>
-            <div className="playground-word"><span><Icon name="volume" size={24}/></span><div><strong>{uiText("Hello!")}</strong><small>{uiText("Kumusta!")}</small></div><span className="playground-wave">▂ ▅ ▃ ▆ ▂</span></div>
-            <div className="playground-progress"><Icon name="star" size={25}/><div><strong>{uiText("Small steps. Big growth.")}</strong><span><i/><i/><i/><i/><i/></span></div></div>
-          </div>
         </section>
-        <div className="public-learning-strip" aria-label={uiText("Made for elementary learning")}><span>{uiText("A little more curiosity.")}<br/><strong>{uiText("A little more confidence.")}</strong></span><div><strong>2</strong><span>{uiText("languages to connect")}</span></div><div><strong>6</strong><span>{uiText("grades to grow through")}</span></div><div><Icon name="spark" size={28}/><span>{uiText("so much to discover")}</span></div></div>
         <section className="intro-section" id="learn" tabIndex={-1}>
-          <span className="eyebrow">{uiText("A PLACE TO GROW")}</span>
           <h2>{uiText("Curiosity belongs in every classroom.")}</h2>
           <p>{uiText("One welcoming space for reading, language, and playful learning.")}</p>
           <div className="feature-grid">
@@ -94,27 +81,27 @@ export function Landing() {
               [
                 "book",
                 "Stories worth sharing",
-                "Bilingual lessons and illustrated stories for every grade.",0,"Read & discover",
+                "Bilingual lessons and illustrated stories for every grade.","read",
               ],
               [
                 "game",
                 "Practice that feels like play",
-                "Word games, quizzes, and vocabulary activities.",6,"Play & practice",
+                "Word games, quizzes, and vocabulary activities.","match",
               ],
               [
                 "chart",
                 "Every little milestone",
-                "Student profiles and progress that help you plan the next step.",12,"Grow & celebrate",
+                "Student profiles and progress that help you plan the next step.","quiz",
               ],
-            ].map(([icon, title, body, scene, label]) => (
+            ].map(([icon, title, body, art]) => (
               <article className="feature" key={title}>
-                <div className="public-feature-art"><AnimalScene scene={scene} label={label}/><span>{label}</span></div>
+                <div className="public-feature-art"><img src={`/assets/adventure/mission-art/${art}.webp`} alt="" width={600} height={400} loading="lazy"/></div>
                 <div className="public-feature-copy">
                 <span className="feature-icon">
                   <Icon name={icon} size={30} />
                 </span>
-                <h3>{title}</h3>
-                <p>{body}</p>
+                <h3>{uiText(title)}</h3>
+                <p>{uiText(body)}</p>
                 </div>
               </article>
             ))}
@@ -130,14 +117,14 @@ export function Landing() {
             <li><span>02</span><div><strong>{uiText("Find their next discovery")}</strong><p>{uiText("Choose bilingual lessons, illustrated stories, or playful word games.")}</p></div></li>
             <li><span>03</span><div><strong>{uiText("Celebrate each little step")}</strong><p>{uiText("Let students finish activities in their learning space, then review their progress.")}</p></div></li>
           </ol>
-          <Link className="button" to="/register">{uiText("Create educator account ")}<Icon name="arrow" />
+          <Link className="button" to="/register">{uiText("Create an account ")}<Icon name="arrow" />
           </Link>
           </div>
-          <div className="public-teacher-preview" aria-label={uiText("A look inside your teaching tools")}><div className="public-preview-top"><span><Icon name="book" size={18}/>{uiText(" Your teaching space")}</span><span aria-hidden="true">•••</span></div><div className="public-preview-welcome"><small>{uiText("A NEW DAY OF DISCOVERY")}</small><h3>{uiText("Ready when you are.")}</h3><p>{uiText("Good lessons start with a little curiosity.")}</p><div><span><Icon name="book" size={17}/>{uiText(" Lessons")}</span><span><Icon name="game" size={17}/>{uiText(" Games")}</span></div></div><div className="public-preview-tools">{[['users','Your learners','A learning profile for each child'],['calendar','Your teaching plans','A clear next step for every lesson'],['chart','Their little milestones','Progress you can celebrate together']].map(([icon,title,detail])=><div key={icon}><span><Icon name={icon}/></span><div><strong>{title}</strong><small>{detail}</small></div><Icon name="arrow" size={16}/></div>)}</div><div className="public-preview-note"><Icon name="shield" size={17}/><span>{uiText("Students learn through educator-managed profiles.")}</span></div></div>
+          <img className="public-classroom-art" src="/assets/adventure/mission-art/read.webp" alt="" width={600} height={400} loading="lazy"/>
         </section>
         <section className="public-faq-section" id="questions" tabIndex={-1}><div><span className="eyebrow">{uiText("A LITTLE HELP GETTING STARTED")}</span><h2>{uiText("Good questions.")}<br/>{uiText("Simple answers.")}</h2><p>{uiText("Everything you need for your first little discovery.")}</p></div><div className="public-faq-list">{[
           ['Who is LinguaKids for?','LinguaKids supports English–Filipino learning for Grades 1–6. Educators guide the experience through lessons, stories, word games, and quizzes.'],
-          ['Does every child need an account?','No. An educator creates student profiles using a nickname, grade, and preset avatar. Children enter their learning space through the educator’s account.'],
+          ['Does every child need an account?','A parent or educator signs in. Children learn through a grade-level profile without their own email account.'],
           ['How do I save a student’s progress?','Open Students & missions, choose Continue assigned mission, and let the student complete their current task. Mission progress and quiz results appear in their student record. Teacher previews do not record student grades.'],
           ['Can I create my own learning materials?','Yes. Create lessons, stories, games, vocabulary materials, and quizzes. Keep a draft, share it with your classroom, or submit it for administrator review.'],
         ].map(([question,answer])=><details key={question}><summary>{question}<Icon name="plus" size={18}/></summary><p>{answer}</p></details>)}</div></section>
@@ -158,20 +145,13 @@ export function AuthLayout({ title, subtitle, children, installPrompt = false })
   return (
     <main className="auth-layout public-auth-refresh">
       <aside className="auth-aside">
-        <Link to="/">
+        <Link to="/" aria-label={uiText("LinguaKids home")}>
           <Brand />
         </Link>
-        <div>
-          <span className="eyebrow">{uiText("WELCOME TO LINGUAKIDS")}</span>
+        <div className="auth-aside-copy">
           <h2>{uiText("Growing minds.")}<br />{uiText("Brighter futures.")}</h2>
-          <p>{uiText("A joyful place to learn English and Filipino, one discovery at a time.")}</p>
-          <img
-            src="/assets/landing-reading-garden-v1.webp"
-            alt={uiText("A welcoming reading garden")}
-          />
-          <div className="auth-aside-note"><Icon name="spark" size={22}/><span>{uiText("Small steps.")}<strong>{uiText("Wonderful discoveries.")}</strong></span></div>
+          <p>{uiText("English–Filipino learning for Grades 1–6")}</p>
         </div>
-        <small>{uiText("Created for Grades 1–6 · Guided by educators")}</small>
       </aside>
       <section className="auth-main">
         <div className="auth-install-tools">
@@ -180,7 +160,6 @@ export function AuthLayout({ title, subtitle, children, installPrompt = false })
           {!repository.collection && <InstallApp autoShow={installPrompt}/>}
         </div>
         <div className="auth-card">
-          <span className="public-auth-emblem" aria-hidden="true"><Icon name="book" size={27}/></span>
           <h1>{title}</h1>
           {subtitle && <p>{subtitle}</p>}
           {children}
@@ -194,6 +173,8 @@ export function Login({ admin = false }) {
   const { repository, user, setUser, authError, setAuthError } = useApp(),
     navigate = useNavigate(),
     location = useLocation();
+  const [params] = useSearchParams();
+  const family = !admin && params.get("mode") === "family";
   const [email, setEmail] = useState(() => typeof location.state?.educatorLogin === 'string' ? location.state.educatorLogin : ""),
     [password, setPassword] = useState(""),
     [sent, setSent] = useState(false);
@@ -201,7 +182,7 @@ export function Login({ admin = false }) {
   useEffect(() => {
     if (
       user?.status === "active" &&
-      user.role === (admin ? "administrator" : "educator")
+      (admin ? user.role === "administrator" : ["educator", "parent"].includes(user.role))
     )
       navigate(homeFor(user), { replace: true });
   }, [user, admin, navigate]);
@@ -221,7 +202,7 @@ export function Login({ admin = false }) {
       const profile = await repository.signIn(
         login,
         submittedPassword,
-        admin ? "administrator" : "educator",
+        admin ? "administrator" : "learning-adult",
       );
       setUser(profile);
       navigate(homeFor(profile));
@@ -230,19 +211,17 @@ export function Login({ admin = false }) {
   return (
     <AuthLayout
       installPrompt={!admin}
-      title={admin ? uiText("Administrator login") : uiText("Welcome back, educator")}
+      title={admin ? uiText("Administrator login") : family ? uiText("Learn at home") : uiText("Welcome back to LinguaKids")}
       subtitle={
         admin
           ? "Manage your LinguaKids learning community."
-          : "Your classroom is ready for its next discovery."
+          : uiText(family ? "Sign in with your parent account to open your child’s missions on this phone." : "Sign in as a parent or educator.")
       }
     >
       {location.state?.passwordReset && <Notice>{uiText("Your password has been changed. Log in with your new password.")}</Notice>}
       {location.state?.emailConfirmed && <Notice>{uiText("Your email is verified. Log in with the password you chose.")}</Notice>}
       {location.state?.emailLinkError && <Notice>{uiText("If you opened a confirmation link, try logging in. To use a new link, request another email and open it in this browser.")}</Notice>}
       {location.state?.googleError && <Notice error>{uiText("Google sign-in did not finish. You can try again.")}</Notice>}
-      {!admin && repository.signInWithGoogle && <Button type="button" variant="secondary" disabled={action.busy}
-        onClick={()=>action.run(()=>repository.signInWithGoogle())}>{uiText("Continue with Google")}</Button>}
       <form onSubmit={submit} className="form-stack">
         <Field
           label={uiText("Email")}
@@ -252,7 +231,7 @@ export function Login({ admin = false }) {
           autoComplete="username"
           autoCapitalize="none"
           spellCheck={false}
-          placeholder={admin ? undefined : uiText("Your educator email")}
+          placeholder={admin ? undefined : uiText("Your email address")}
           value={email}
           onChange={(e) => { setEmail(e.target.value); action.setError(""); setAuthError(""); }}
         />
@@ -280,15 +259,16 @@ export function Login({ admin = false }) {
           <Icon name="arrow" />
         </Button>
       </form>
+      {!admin && repository.signInWithGoogle && <GoogleContinue repository={repository} action={action} />}
       {!admin && (
         <div className="educator-signup">
-          <Link className="button secondary" to="/register">{uiText("Register as an educator")}</Link>
+          <Link className="button secondary" to={family ? "/register?role=parent" : "/register"}>{uiText(family ? "Create a parent account" : "Create your LinguaKids account")}</Link>
         </div>
       )}
       <div className="auth-links">
         <a href="/offline.html">{uiText("Open Offline Library")}</a>
         <Link to={admin ? "/login" : "/admin-login"}>
-          {admin ? uiText("Educator login") : uiText("Administrator login")}
+          {admin ? uiText("Parent or educator login") : uiText("Administrator login")}
         </Link>
         <button
           className="text-button"
@@ -309,17 +289,14 @@ export function Register({ setup = false }) {
   const { repository, locked, child } = useApp(),
     action = useAction();
   const returnPath = setup ? "/admin-login" : locked ? "/adult-unlock" : "/login";
-  const [sent, setSent] = useState(false),
-    [selected, setSelected] = useState([]);
+  const [sent, setSent] = useState(false);
   const [password, setPassword] = useState(""),
     [confirm, setConfirm] = useState("");
   const [registrationParams]=useSearchParams();
   const [registeredEmail, setRegisteredEmail] = useState("");
+  const [registeredRole, setRegisteredRole] = useState(null);
   const [resent, setResent] = useState(false);
   const requestedGrade = Number(registrationParams.get('grade'));
-  useEffect(()=>{
-    if (grades.includes(requestedGrade)) setSelected([requestedGrade]);
-  }, [requestedGrade]);
 
   async function submit(e) {
     e.preventDefault();
@@ -331,16 +308,15 @@ export function Register({ setup = false }) {
       requireMailbox(registrationEmail);
       if (form.get("new-password") !== form.get("confirm-password")) throw new Error("The passwords do not match.");
       requireStrongPassword(form.get("new-password"));
-      if (!setup && selected.length !== 1)
-        throw new Error("Choose one grade for this educator account.");
+      const enrollment = setup ? {grade_levels: []} : readEnrollment(form);
       const outcome = await repository.register({
         name: educatorName,
         email: registrationEmail,
         password: form.get("new-password"),
-        school_name: schoolName,
-        grade_levels: setup ? [] : selected,
+        ...enrollment,
       });
       setRegisteredEmail(registrationEmail);
+      setRegisteredRole(enrollment.signup_role);
       setPassword("");
       setConfirm("");
       setResent(false);
@@ -349,20 +325,19 @@ export function Register({ setup = false }) {
   }
   return (
     <AuthLayout
-      title={sent === "sent" ? uiText("Check your email") : sent ? uiText("Continue with your email") : setup ? uiText("Administrator setup") : uiText("Register as an educator")}
+      installPrompt={!setup && !locked && !sent}
+      title={sent === "sent" ? uiText("Check your email") : sent ? uiText("Continue with your email") : setup ? uiText("Administrator setup") : uiText("Create your LinguaKids account")}
       subtitle={
         sent
-          ? uiText("Email confirmation is required before you can open your classroom.")
+          ? uiText(registeredRole === "parent" ? "Verify your email to open your child’s missions." : "Verify your email before you sign in.")
           : setup
           ? "Only a verified administrator invitation can activate this account."
-          : uiText("Register with your own email and choose the grade you teach.")
+          : uiText("Choose your account type, elementary school and grade in Oriental Mindoro.")
       }
     >
-      {!setup&&!locked&&!sent&&repository.signInWithGoogle&&<Button type="button" variant="secondary" disabled={action.busy}
-        onClick={()=>action.run(()=>repository.signInWithGoogle())}>{uiText("Continue with Google")}</Button>}
       {!setup && locked && child ? (
-        <Notice>{uiText("An educator must exit the current student session before registering on this device.")}{" "}
-          <Link to="/adult-unlock">{uiText("Return to educator controls")}</Link>
+        <Notice>{uiText(child.family ? "Log out of the current learning session before registering another account." : "Exit the current student session with your adult account before registering on this device.")}{" "}
+          <Link to={child.family ? "/student" : "/adult-unlock"}>{uiText(child.family ? "Back to learning" : "Return to educator controls")}</Link>
         </Notice>
       ) : setup && !repository.config.ADMIN_SETUP_EMAIL ? (
         <Notice>{uiText("Administrator setup is not configured.")}{" "}
@@ -370,7 +345,7 @@ export function Register({ setup = false }) {
         </Notice>
       ) : !setup && repository.collection ? (
         <div className="form-stack">
-          <Notice>{uiText("Create your educator account online so you can verify your email. For offline collection, use the educator account prepared on this laptop.")}</Notice>
+          <Notice>{uiText("Create your account online so you can verify your email. For offline collection, use the educator account prepared on this laptop.")}</Notice>
           <a className="button" href={grades.includes(requestedGrade)?`${onlineEducatorRegistration}?grade=${requestedGrade}`:onlineEducatorRegistration}>
             {uiText("Open online registration")} <Icon name="arrow"/>
           </a>
@@ -381,7 +356,7 @@ export function Register({ setup = false }) {
           <Notice>
             <strong style={{overflowWrap:"anywhere"}}>{registeredEmail}</strong>{" "}
             {sent === "sent"
-              ? uiText("Registration successful! Please check your Gmail inbox and verify your email address before logging in.")
+              ? uiText(registeredRole === "parent" ? "Registration successful! Open the verification link in your inbox to start learning." : "Registration successful! Check your inbox for the verification link before logging in.")
               : uiText("If this email already has an account, log in or reset your password. If verification is pending, request another confirmation email.")}
           </Notice>
           <small>{uiText("Open the LinguaKids confirmation link in the same browser you used to register. Check Spam if it is missing.")}</small>
@@ -414,24 +389,7 @@ export function Register({ setup = false }) {
             readOnly={setup}
           />
           {!setup && <small>{uiText("Use your own working email. Open its confirmation link before logging in.")}</small>}
-          {!setup && (
-            <>
-              <p>{schoolName}</p>
-              <div className="registration-grades">
-                <Field label={uiText("Grade you teach")}>
-                  <select aria-label={uiText("Grade you teach")} value={selected[0]||""} required
-                    disabled={action.busy}
-                    onChange={e=>setSelected(e.target.value?[Number(e.target.value)]:[])}>
-                    <option value="">{uiText("Select a grade")}</option>
-                    {grades.map(grade=><option key={grade} value={grade}>
-                      {uiText("Grade {0}",[grade])}
-                    </option>)}
-                  </select>
-                </Field>
-                <small>{uiText("Teachers can choose the same grade. Each account has its own classroom and student progress.")}</small>
-              </div>
-            </>
-          )}
+          {!setup && <EnrollmentFields busy={action.busy} defaultGrade={requestedGrade} defaultRole={registrationParams.get("role")} />}
           <Password
             name="new-password"
             required
@@ -452,57 +410,59 @@ export function Register({ setup = false }) {
           />
           <small id="registration-password-rules">{uiText(passwordHint)}</small>
           <label className="checkbox">
-            <input type="checkbox" required />{uiText("I will use student profiles responsibly and review teaching materials before classroom use.")}</label>
+            <input type="checkbox" required />{uiText("I will use student profiles responsibly and guide learners using LinguaKids.")}</label>
           {action.error && <Notice error>{uiText(action.error)}</Notice>}
           <Button type="submit" disabled={action.busy}>
             {action.busy
               ? uiText("Creating account…")
               : uiText("Create account & verify email")}
           </Button>
-          <Link to={returnPath}>{uiText("Already registered? Log in")}</Link>
         </form>
       )}
+      {!sent && !setup && !repository.collection && !(locked && child) && <>
+        {!locked && repository.signInWithGoogle && <GoogleContinue repository={repository} action={action} />}
+        <Link className="auth-account-link" to={returnPath}>{uiText("Already registered? Log in")}</Link>
+      </>}
     </AuthLayout>
   );
 }
 export function GoogleSetup() {
   useUiLanguage();
   const {repository,session,user,setUser}=useApp();
+  const [role, setRole] = useState("");
   const navigate=useNavigate();
   const action=useAction();
-  const [selected,setSelected]=useState("");
   useEffect(()=>{
-    if (user?.role==="educator" && user.status==="active") navigate(homeFor(user),{replace:true});
+    if (["educator", "parent"].includes(user?.role) && user.status==="active") navigate(homeFor(user),{replace:true});
   },[user,navigate]);
   if (!session?.user?.email_confirmed_at || !repository.finishGoogleSignup) return <Navigate to="/login" replace/>;
   const validGoogleAccount=session.user.app_metadata?.provider==="google";
-  return <AuthLayout title={uiText("Finish your educator profile")} subtitle={schoolName}>
-    {user && (user.status!=="active" || user.role!=="educator") ? <Notice error>{uiText("Use an active educator account.")}</Notice> :
+  return <AuthLayout title={uiText("Finish your LinguaKids profile")} subtitle={uiText("Choose your account type, elementary school and grade in Oriental Mindoro.")}>
+    {user && (user.status!=="active" || !["educator", "parent"].includes(user.role)) ? <Notice error>{uiText("Use an active parent or educator account.")}</Notice> :
     !user && validGoogleAccount && <form className="form-stack" onSubmit={event=>{
       event.preventDefault();
       const fields=new FormData(event.currentTarget);
       action.run(async()=>{
         if(fields.get("password")!==fields.get("confirm")) throw new Error("The passwords do not match.");
-        const educator=await repository.finishGoogleSignup(String(fields.get("name")).trim(),Number(selected),fields.get("password"));
-        setUser(educator);
-        navigate(homeFor(educator),{replace:true});
+        const enrollment = readEnrollment(fields);
+        const password = enrollment.signup_role === "educator" ? fields.get("password") : undefined;
+        const profile=await repository.finishGoogleSignup({name:String(fields.get("name")).trim(),password,...enrollment});
+        setUser(profile);
+        navigate(homeFor(profile),{replace:true});
       });
     }}>
       <p>{session.user.email}</p>
       <Field name="name" label={uiText("Full name")} defaultValue={session.user.user_metadata?.full_name||session.user.user_metadata?.name||""} maxLength={160} required autoComplete="name"/>
-      <Field label={uiText("Grade you teach")}>
-        <select aria-label={uiText("Grade you teach")} value={selected} required onChange={event=>setSelected(event.target.value)}>
-          <option value="">{uiText("Choose your grade")}</option>
-          {grades.map(grade=><option key={grade} value={grade}>{uiText("Grade {0}",[grade])}</option>)}
-        </select>
-      </Field>
-      <p>{uiText("Set a password to return to educator controls after handing this device to a student.")}</p>
-      <Password name="password" label={uiText("Classroom password")} required autoComplete="new-password"/>
-      <Password name="confirm" label={uiText("Confirm password")} required autoComplete="new-password"/>
+      <EnrollmentFields busy={action.busy} onRoleChange={setRole} />
+      {role === "educator" && <>
+        <p>{uiText("Set a password to exit student mode securely.")}</p>
+        <Password name="password" label={uiText("Account password")} required autoComplete="new-password"/>
+        <Password name="confirm" label={uiText("Confirm password")} required autoComplete="new-password"/>
+      </>}
       {action.error&&<Notice error>{uiText(action.error)}</Notice>}
-      <Button type="submit" disabled={action.busy}>{uiText("Open my classroom")}</Button>
+      <Button type="submit" disabled={action.busy}>{uiText(role === "parent" ? "Start learning" : "Open my account")}</Button>
     </form>}
-    {!user&&!validGoogleAccount&&<p role="status">{uiText("Opening your educator account…")}</p>}
+    {!user&&!validGoogleAccount&&<p role="status">{uiText("Opening your account…")}</p>}
     <Button type="button" variant="ghost" disabled={action.busy} onClick={()=>action.run(async()=>{
       await repository.signOut();navigate("/login",{replace:true});
     })}>{uiText("Use another account")}</Button>
@@ -648,7 +608,7 @@ export function AdultUnlock() {
     );
   return (
     <AuthLayout
-      title={uiText("Return to educator controls")}
+      title={uiText("Return to adult controls")}
       subtitle="Verify your account to leave student mode."
     >
       <form
@@ -663,7 +623,7 @@ export function AdultUnlock() {
         }}
       >
         <Field
-          label={uiText("Educator email")}
+          label={uiText("Account email")}
           type="text"
           name="email"
           required
@@ -678,7 +638,7 @@ export function AdultUnlock() {
       </form>
       <Link to="/forgot-password">{uiText("Forgot password?")}</Link>
       <div className="educator-signup">
-        <Link className="button secondary" to="/register">{uiText("Register as an educator")}</Link>
+        <Link className="button secondary" to="/register">{uiText("Create your LinguaKids account")}</Link>
       </div>
     </AuthLayout>
   );

@@ -132,7 +132,7 @@ describe("Connected repository", () => {
       name: "Teacher",
       email: " a@school.edu.ph ",
       password: "Fixture-password!2",
-      school_name: "Manihala Elementary School",
+      signup_role: "educator", deped_school_id: "110361",
       grade_levels: [1], invitation_code: "a".repeat(64),
       role: "administrator",
     });
@@ -140,7 +140,7 @@ describe("Connected repository", () => {
     expect(body.email).toBe("a@school.edu.ph");
     expect(body.options.data).toEqual({
       name: "Teacher",
-      school_name: "Manihala Elementary School",
+      signup_role: "educator", deped_school_id: "110361",
       grade_levels: [1],
     });
   });
@@ -182,7 +182,7 @@ it('uses real email confirmation and recovery redirects and reports delivery fai
   mock.client.auth.resetPasswordForEmail.mockResolvedValueOnce({error:{code:'email_address_not_authorized'}});
   await expect(repo.resetEmail('teacher@school.edu.ph')).rejects.toThrow(/Email delivery is currently unavailable/);
   mock.client.auth.signUp.mockResolvedValueOnce({error:{code:'over_email_send_rate_limit'}});
-  await expect(repo.register({name:'Teacher',email:'teacher@school.edu.ph',school_name:'School',password:'Fixture-password!2',grade_levels:[1]})).rejects.toThrow(/Too many email requests/);
+  await expect(repo.register({name:'Teacher',email:'teacher@school.edu.ph',signup_role:'educator',deped_school_id:'110361',password:'Fixture-password!2',grade_levels:[1]})).rejects.toThrow(/Too many email requests/);
 });
 it('rejects placeholder inboxes before any signup or reset request',()=>{
   const repo=createRepository(config);
@@ -197,7 +197,7 @@ it('rejects placeholder inboxes before any signup or reset request',()=>{
 it('sends two distinct teacher signups for the same grade to Auth',async()=>{
   const repo=createRepository(config);
   for (const email of ['teacher@school.edu.ph', 'another@school.edu.ph']) {
-    await repo.register({name:'Teacher',email,school_name:'School',password:'Fixture-password!2',grade_levels:[1]});
+    await repo.register({name:'Teacher',email,signup_role:'educator',deped_school_id:'110361',password:'Fixture-password!2',grade_levels:[1]});
     expect(mock.client.auth.signUp).toHaveBeenLastCalledWith(expect.objectContaining({
       email, options:expect.objectContaining({data:expect.objectContaining({grade_levels:[1]})}),
     }));
@@ -209,21 +209,23 @@ it('sends two distinct teacher signups for the same grade to Auth',async()=>{
 it('requires exactly one supported grade before sending a teacher signup',()=>{
   const repo=createRepository(config);
   for (const grade_levels of [[],[1,2],[7],[1.5],['Other']]) {
-    expect(()=>repo.register({email:'teacher@school.edu.ph',grade_levels})).toThrow(/Choose one grade/);
+    expect(()=>repo.register({email:'teacher@school.edu.ph',signup_role:'educator',deped_school_id:'110361',grade_levels})).toThrow(/Choose a grade/);
   }
   expect(mock.client.auth.signUp).not.toHaveBeenCalled();
 });
 
 it('registers directly without calling invitation validation or forwarding approval metadata',async()=>{
  const repo=createRepository(config);
- await repo.register({name:'Teacher',email:'teacher@school.edu.ph',password:'Fixture-password!2',school_name:'School',grade_levels:[1],invitation_code:'legacy-code',role:'administrator',teacher_approved_by:'forged'});
+ await repo.register({name:'Teacher',email:'teacher@school.edu.ph',password:'Fixture-password!2',signup_role:'educator',deped_school_id:'110361',grade_levels:[1],invitation_code:'legacy-code',role:'administrator',teacher_approved_by:'forged'});
  expect(mock.client.rpc).not.toHaveBeenCalledWith('teacher_invitation_valid',expect.anything());
- expect(mock.client.auth.signUp).toHaveBeenCalledWith({email:'teacher@school.edu.ph',password:'Fixture-password!2',options:{emailRedirectTo:window.location.origin,data:{name:'Teacher',school_name:'Manihala Elementary School',grade_levels:[1]}}});
+ expect(mock.client.auth.signUp).toHaveBeenCalledWith({email:'teacher@school.edu.ph',password:'Fixture-password!2',options:{emailRedirectTo:window.location.origin,data:{name:'Teacher',signup_role:'educator',deped_school_id:'110361',grade_levels:[1]}}});
 });
 
 it("blocks missing school, weak passwords, and misleading success for an obfuscated signup", async () => {
   const repo = createRepository(config);
-  const fields = { name: "Teacher", email: "teacher@school.edu.ph", school_name: "School", password: "Fixture-password!2", grade_levels: [6] };
+  const fields = { name: "Teacher", email: "teacher@school.edu.ph", signup_role: "educator", deped_school_id: "110361", password: "Fixture-password!2", grade_levels: [6] };
+  expect(() => repo.register({ ...fields, deped_school_id: "" })).toThrow(/elementary school/);
+  expect(() => repo.register({ ...fields, signup_role: "administrator" })).toThrow(/Parent or Educator/);
   expect(() => repo.register({ ...fields, password: "letters-only" })).toThrow(/uppercase and lowercase/);
   expect(mock.client.auth.signUp).not.toHaveBeenCalled();
   mock.client.auth.signUp.mockResolvedValueOnce({ data: { user: { identities: [] } } });
