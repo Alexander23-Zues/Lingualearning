@@ -1,5 +1,5 @@
 import {expect, it} from "vitest";
-import {chooseForegroundLabel, chooseVisualMatch} from "./visual-search-policy";
+import {chooseEverydayMatch, chooseFocusedMatch, chooseForegroundLabel, chooseVisualMatch} from "./visual-search-policy";
 
 const settings = {threshold: .72, margin: .25};
 
@@ -32,4 +32,19 @@ it("withholds an uncertain answer if a reference is missing or the images are to
 it("rejects a photo outside the learned classes", () => {
   expect(chooseVisualMatch([{label: "other", score: .74}, {label: "cup", score: .25}],
     new Map([["cup", .91]]), settings)).toBeNull();
+});
+
+it("withholds a tapped result when the nearby view favors the background", () => {
+  const target = [{label:"flower",score:.81},{label:"potted plant",score:.10}];
+  expect(chooseFocusedMatch(target,[{label:"potted plant",score:.88}],settings)).toBeNull();
+  expect(chooseFocusedMatch(target,[{label:"flower",score:.67},{label:"potted plant",score:.16}],settings)).toMatchObject({label:"flower"});
+});
+
+it("requires stronger agreement to change an unrelated detection", () => {
+  const notebook = [{label:"notebook",score:.93},{label:"other",score:.05}];
+  const weakNotebook = [{label:"notebook",score:.56},{label:"other",score:.26}];
+  expect(chooseEverydayMatch(notebook,notebook,settings,"book")).toMatchObject({label:"notebook"});
+  expect(chooseEverydayMatch(notebook,weakNotebook,settings,"bottle")).toBeNull();
+  expect(chooseEverydayMatch(notebook,[{label:"other",score:.95}],settings,"book")).toBeNull();
+  expect(chooseEverydayMatch(notebook,notebook,settings,"bottle")).toMatchObject({label:"notebook"});
 });

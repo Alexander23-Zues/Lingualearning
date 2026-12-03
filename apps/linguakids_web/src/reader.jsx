@@ -1,4 +1,3 @@
-import { DictionaryLookup } from "./dictionary-lookup";
 import { uiText, useUiLanguage } from "./i18n";
 import { LessonArt } from "./lesson-art";
 import { LessonSource } from './lesson-source';
@@ -57,6 +56,8 @@ export function MaterialReader({
   onTranslateQuestion,
   storyMaterials,
   embedded = false,
+  moduleReview = false,
+  homeLearning = false,
   replay = false,
 }) {
   const interfaceLanguage=useUiLanguage();
@@ -105,6 +106,7 @@ export function MaterialReader({
       ? missionGamePairs(materialPairs, guidedMission?.steps, guidedStep) : materialPairs;
   const quiz = material.kind === "quiz",
     game = material.kind === "game";
+  const teacherModule = moduleReview && !student && !embedded && !offlinePractice;
   const missionStory = embedded && material.kind === 'story';
   const guidedLesson=Boolean(guidedStep&&material.kind==='lesson');
   const detective=quiz&&body.meaning_detective;
@@ -116,7 +118,7 @@ export function MaterialReader({
       missionTopicArt(material.grade_level, guidedMission?.title, interfaceLanguage) ??
       (guidedLesson ? {src:missionArt(page === 0 ? 'explore' : 'notebook'),alt:''} : undefined)
     : undefined;
-  const storyRounds = missionStory && student && guidedStep
+  const storyRounds = missionStory && student && guidedStep && !homeLearning
     ? pictureReadingRounds(pages, illustration, interfaceLanguage, body.mission_starter && !material.owner_id) : null;
   const currentRound = storyRounds?.[page];
   const current = quiz ? questions[page] : currentRound?.passage ?? pages[page];
@@ -202,13 +204,20 @@ export function MaterialReader({
       </div>
     </section>
   ));
+  const readerNavigation = count > 1 && !embedded && (
+    <nav className="reader-navigation" aria-label={uiText("Material pages")}>
+      <Button variant="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>{uiText("Previous")}</Button>
+      <span aria-live="polite">{page + 1} / {count}</span>
+      <Button variant="secondary" disabled={page === count - 1} onClick={() => setPage(page + 1)}>{uiText("Next")}</Button>
+    </nav>
+  );
   const readerContent = (
       <>
         {guidedMission&&!embedded&&<section className="reader-mission" aria-label={uiText('Current mission')}>
           <div className="reader-mission-title"><span aria-hidden="true">{missionActivity(guidedStep).icon}</span><strong>{guidedMission.title}</strong></div>
           <MissionProgress mission={guidedMission} language={lang==='fil'?'fil':'en'}/>
         </section>}
-        {!student && quiz && (
+        {!student && quiz && !teacherModule && (
           <Button
             variant="secondary"
             icon="download"
@@ -221,18 +230,30 @@ export function MaterialReader({
             }
           >{uiText("Download worksheet")}</Button>
         )}
-        <div className={`reader-meta ${game ? 'game-reader-meta' : ''}`}>
+        {teacherModule ? <header className="teaching-module-intro">
+          <div className="teaching-module-details">
+            <span>{uiText("Grade {0}", [material.grade_level])}</span>
+            <span>{uiText(material.kind)}</span>
+            <span>{uiText("Version {0}", [material.version || 1])}</span>
+            <span>{uiText("Educator preview · no student grade")}</span>
+          </div>
+          {material.summary && <p>{material.summary}</p>}
+          {quiz && <Button variant="secondary" icon="download" onClick={() =>
+            download(`${material.title}-worksheet.html`, worksheetHtml(material), "text/html")
+          }>{uiText("Download worksheet")}</Button>}
+        </header> : <div className={`reader-meta ${game ? 'game-reader-meta' : ''}`}>
           {game ? <small>{uiText("Grade ")}{material.grade_level}{offlinePractice ? uiText(' · Offline practice') : !student && uiText(' · Educator preview · no student grade')}</small> : <>
           <Badge>{uiText("Grade ")}{material.grade_level}</Badge>
           <Badge>{material.kind}</Badge>
           {offlinePractice ? <Badge>{uiText("Offline practice")}</Badge> : !student && <Badge>{uiText("Educator preview · no student grade")}</Badge>}
           </>}
-        </div>
+        </div>}
         {!student && !practice && <LessonSource material={material} offline={offlinePractice}/>}
         {!result && (
           <>
+            {teacherModule && readerNavigation}
             {game && !guidedStep && supportsWordGarden(pairs) && <div className="game-mode-picker" role="group" aria-label={uiText("Game mode")}>
-              <span>{uiText("Play your way")}</span>
+              <span>{uiText(teacherModule ? "Activity format" : "Play your way")}</span>
               <button type="button" aria-pressed={gameMode === 'matching'} onClick={() => {if(gameMode !== 'matching'){setGameMode('matching');setAnswers({});}}}>{uiText("Match words")}</button>
               <button type="button" aria-pressed={gameMode === 'word-builder'} onClick={() => {if(gameMode !== 'word-builder'){setGameMode('word-builder');setAnswers({});}}}>{uiText("Word Garden")}</button>
             </div>}
@@ -272,8 +293,8 @@ export function MaterialReader({
                         setAnswers({ ...answers, [current.id]: o.id })
                       }
                     >
-                      <span>{letter}</span>
-                      <span lang={optionInFilipino?'fil':undefined}>{optionText}</span>
+                      <span className="answer-letter" aria-hidden="true">{letter}</span>
+                      <span className="answer-text" lang={optionInFilipino?'fil':undefined}>{optionText}</span>
                       {embedded&&answers[current.id]===o.id&&<small className="mission-answer-selected" aria-hidden="true">{uiText('Selected')}</small>}
                     </button>
                     );
@@ -282,13 +303,13 @@ export function MaterialReader({
                 {embedded && collectionApp?.repository.preview && answers[current?.id] && answers[current.id]===current.correct_option_id && <p className="day-cheer" role="status">✓ {interfaceLanguage==='fil'?'Tama!':'Correct!'} {count-page===2&&interfaceLanguage==='fil'?'Isa na lang para matapos ang pagsusulit!':''}</p>}
               </section>
             ) : game && gameMode === 'word-builder' && supportsWordGarden(pairs) ? (
-              <WordGarden pairs={pairs} answers={answers} onSolve={pair => setAnswers(previous => ({...previous, [pair.en]: pair.fil}))} />
+              <WordGarden pairs={pairs} answers={answers} review={teacherModule} onSolve={pair => setAnswers(previous => ({...previous, [pair.en]: pair.fil}))} />
             ) : game && guidedStep && pairs.length ? (
               <MissionWordMatch pairs={pairs} answerLanguage={pairs !== materialPairs ? 'en' : 'fil'} answers={answers} onSolve={pair=>setAnswers(previous=>({...previous,[pair.en]:pair.fil}))}/>
             ) : game ? (
               <section>
-                <span className="eyebrow">{uiText("LET'S FIND A MATCH")}</span>
-                <h2>{uiText("Which Filipino word belongs with each English word?")}</h2>
+                {teacherModule ? <h2>{uiText("Matching activity")}</h2> : <span className="eyebrow">{uiText("LET'S FIND A MATCH")}</span>}
+                {teacherModule ? <p>{uiText("Which Filipino word belongs with each English word?")}</p> : <h2>{uiText("Which Filipino word belongs with each English word?")}</h2>}
                 <div className="matching">
                   {pairs.map((pair, i) => (
                     <div key={i}>
@@ -331,18 +352,21 @@ export function MaterialReader({
                 words={embedded?[]:lessonWords} illustration={illustration} embedded={embedded}
                 challenge={challenge} solved={solvedPages.has(page)} onSolve={solvePage} interfaceLanguage={interfaceLanguage}/>
             ) : (
-              <section className={missionStory?`story-page mission-story-bento${replay?' is-replay':''}`:'story-page'}>
+              <section className={missionStory?`story-page mission-story-bento${replay?' is-replay':''}`:'story-page'} data-language={teacherModule ? lang : undefined}>
+                {teacherModule && !practice && <h2 className="teaching-module-section-title">
+                  {current?.title || uiText(material.kind === "story" ? "Story passage {0}" : "Lesson section {0}", [page + 1])}
+                </h2>}
                 {missionStory&&<MissionStoryScene key={page} page={current} pairs={lessonWords} language={interfaceLanguage}
                   replay={replay} artwork={illustration} picture={currentRound ? <PictureHunt hunt={currentRound.hunt} artwork={currentRound.artwork}
                     language={interfaceLanguage} found={Number(solvedPages.has(page))} onFind={solvePage}/> : undefined}/>}
                 {material.kind === "story" && !guidedStep && <div className="story-reader-tools">
                   <Select label={uiText("Reading language")} value={lang} onChange={e => setLang(e.target.value)}
                     values={[...(!practice ? [["both", "English + Filipino"]] : []), ["en", "English"], ["fil", "Filipino"]]} />
-                  {!student && !offlinePractice && <Button variant="secondary" icon={practice ? "back" : "mic"} aria-expanded={practice} onClick={() => {if (!practice && lang === "both") setLang("en"); setPractice(!practice);}}>
+                  {!student && !offlinePractice && !teacherModule && <Button variant="secondary" icon={practice ? "back" : "mic"} aria-expanded={practice} onClick={() => {if (!practice && lang === "both") setLang("en"); setPractice(!practice);}}>
                     <span className={practice ? "practice-back-label" : undefined}>{uiText(practice ? "Close reading practice" : "Practice reading this story")}</span>
                   </Button>}
                 </div>}
-                {!practice && !missionStory && <div className="story-art">
+                {!practice && !missionStory && !teacherModule && <div className="story-art">
                   {material.kind === "lesson" ? (
                     <LessonArt material={material} pageIndex={page} scene={current?.scene} />
                   ) : (
@@ -368,6 +392,7 @@ export function MaterialReader({
                   onChange={(e) => setLang(e.target.value)}
                   values={["both", ["en", "English"], ["fil", "Filipino"]]}
                 />}
+                <div className={teacherModule ? "teaching-module-passages" : undefined} style={teacherModule ? undefined : {display:"contents"}}>
                 {!practice && !missionStory && lang !== "fil" && (
                   <div className="bilingual">
                     <span className="eyebrow">{uiText("ENGLISH")}</span>
@@ -386,6 +411,7 @@ export function MaterialReader({
                     )}
                   </div>
                 )}
+                </div>
                 {practice && !student && !offlinePractice && <div className="story-practice">
                   <ReadingPractice
                     key={[material.id, page, lang].join(":")}
@@ -404,23 +430,7 @@ export function MaterialReader({
                 )}
               </section>
             )}
-            {count > 1 && !embedded && (
-              <div className="reader-navigation">
-                <Button
-                  variant="secondary"
-                  disabled={page === 0}
-                  onClick={() => setPage(page - 1)}
-                >{uiText("Previous")}</Button>
-                <span>
-                  {page + 1} / {count}
-                </span>
-                <Button
-                  variant="secondary"
-                  disabled={page === count - 1}
-                  onClick={() => setPage(page + 1)}
-                >{uiText("Next")}</Button>
-              </div>
-            )}
+            {!teacherModule && readerNavigation}
             {action.error && <Notice error>{action.error}</Notice>}
             {!embedded && finishHint}
             {!embedded && <div className="modal-actions">
@@ -438,9 +448,9 @@ export function MaterialReader({
           </>
         )}
         {result && (
-          <div className={embedded?'celebration mission-step-result':'celebration'} data-result={embedded?(waiting?'pending':retry?'retry':'complete'):undefined}>
+          <div className={embedded?'celebration mission-step-result':teacherModule?'teaching-module-receipt':'celebration'} data-result={embedded?(waiting?'pending':retry?'retry':'complete'):undefined}>
             {embedded?<div className="mission-result-medal" aria-hidden="true">{waiting?'◷':retry?'↻':'✓'}</div>:
-              <span>{result.queued ? "🌱" : "🌟"}</span>}
+              !teacherModule && <span>{result.queued ? "🌱" : "🌟"}</span>}
             <h2 ref={resultRef} tabIndex={-1}>
               {offlinePractice ? uiText("Practice complete") : result.preview
                 ? replay ? 'Pagsasanay tapos na!' : uiText("Preview complete")
@@ -488,7 +498,7 @@ export function MaterialReader({
       </>
   );
   const reader = (
-    <div className={`reader${practice ? " story-practice-mode" : ""}${embedded ? " mission-reader" : ""}`} ref={readerRef}>
+    <div className={`reader${practice ? " story-practice-mode" : ""}${embedded ? " mission-reader" : ""}${teacherModule ? " teaching-module" : ""}`} ref={readerRef}>
       {embedded ? <div className="mission-reader-scroll" data-mission-scroll>{readerContent}</div> : readerContent}
       {embedded && !result && <>
         {finishHint}
@@ -511,7 +521,7 @@ export function MaterialReader({
       </>}
     </div>
   );
-  return embedded?reader:<Modal title={materialTitle(material)} onClose={onClose} wide>{reader}</Modal>;
+  return embedded?reader:<Modal title={materialTitle(material)} onClose={onClose} wide className={teacherModule ? "teaching-module-dialog" : ""}>{reader}</Modal>;
 }
 export function StudentPage() {
   return <StudentAdventure Reader={MaterialReader}/>;

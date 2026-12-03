@@ -20,6 +20,11 @@ EXTRA_OBJECTS = {
     "Kettle": "kettle", "Grape": "grapes", "Lemon": "lemon", "Soap dispenser": "soap dispenser",
     "Flower": "flower", "Camera": "camera", "Mango": "mango", "Pineapple": "pineapple",
     "Watermelon": "watermelon", "Helmet": "helmet",
+    "Common sunflower": "flower", "Teapot": "teapot", "Mug": "mug",
+    "Paper towel": "paper towel", "Pillow": "pillow", "Sandal": "sandal",
+    "Drinking straw": "drinking straw", "Hair dryer": "hair dryer",
+    "Plastic bag": "plastic bag", "Bread": "bread", "Candle": "candle",
+    "Lamp": "lamp", "Envelope": "envelope",
 }
 MEAN = np.array([.485, .456, .406], dtype=np.float32).reshape(1, 3, 1, 1)
 STD = np.array([.229, .224, .225], dtype=np.float32).reshape(1, 3, 1, 1)

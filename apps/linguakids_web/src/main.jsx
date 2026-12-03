@@ -16,6 +16,7 @@ import "./public-refresh.css";
 import "./reading-garden.css";
 import './teacher-workspace.css';
 import './teacher-enhancements.css';
+import './studio.css';
 
 async function main() {
   if (relayGooglePopup()) return;

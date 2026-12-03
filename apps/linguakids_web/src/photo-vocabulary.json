@@ -27,6 +27,7 @@
     "parking meter": ["A device used to pay for time in a parking spot.","Aparatong ginagamit para bayaran ang oras sa paradahan.","We pay at the parking meter.","Nagbabayad kami sa metro ng paradahan."]
   },
   "personal": {
+    "sandal": ["An open shoe with a strap.", "Bukas na sapatos na may pabalat o panali.", "I wear a sandal on each foot.", "Nagsusuot ako ng tsinelas sa bawat paa."],
     "glasses": ["Lenses worn to help you see clearly.", "Salaming isinusuot para luminaw ang paningin.", "I wear my glasses to read.", "Isinusuot ko ang salamin ko sa pagbabasa."],
     "helmet": ["A hard cover that protects the head.", "Matigas na takip na nagpoprotekta sa ulo.", "I wear a helmet when I ride a bike.", "Nagsusuot ako ng helmet kapag nagbibisikleta."],
     "backpack": ["A bag with straps that you wear on your back.","Bag na may mga strap at isinusuot sa likod.","I put my books in my backpack.","Inilalagay ko ang mga aklat ko sa bag na pasan sa likod."],
@@ -53,6 +54,7 @@
     "teddy bear": ["A soft toy shaped like a bear.","Malambot na laruan na hugis oso.","The teddy bear sits on my bed.","Nasa kama ko ang laruang oso."]
   },
   "food": {
+    "bread": ["Food made from dough and baked.", "Pagkaing gawa sa minasa at inihurnong harina.", "I eat bread for breakfast.", "Kumakain ako ng tinapay sa almusal."],
     "grapes": ["Small fruits that grow in bunches.", "Maliliit na prutas na tumutubo nang kumpol-kumpol.", "We wash the grapes before eating.", "Hinuhugasan namin ang ubas bago kainin."],
     "lemon": ["A yellow fruit with sour juice.", "Dilaw na prutas na maasim ang katas.", "The lemon juice tastes sour.", "Maasim ang katas ng limon."],
     "mango": ["A fruit with sweet flesh and a large seed.", "Prutas na matamis ang laman at malaki ang buto.", "I share a ripe mango with my brother.", "Hinahatian ko ang kapatid ko ng hinog na mangga."],
@@ -70,6 +72,9 @@
     "cake": ["A sweet baked food often served at celebrations.","Matamis na pagkaing inihurno at madalas ihain sa mga pagdiriwang.","We share the birthday cake.","Naghahati kami sa keyk sa kaarawan."]
   },
   "home": {
+    "candle": ["Wax with a wick that gives light when it burns.", "Waks na may mitsa at nagbibigay ng ilaw kapag sinindihan.", "An adult lights the candle.", "Sinisindihan ng nakatatanda ang kandila."],
+    "pillow": ["A soft cushion for resting your head.", "Malambot na patungan ng ulo.", "I rest my head on the pillow.", "Ipinapatong ko ang ulo ko sa unan."],
+    "lamp": ["A lamp makes light in a room.", "Ang lampara ay nagbibigay ng liwanag sa silid.", "I turn on the lamp to read.", "Binubuksan ko ang lampara para magbasa."],
     "kettle": ["A container with a spout for heating water.", "Lalagyang may nguso para sa pagpapainit ng tubig.", "My aunt heats water in the kettle.", "Nagpapainit ng tubig sa takure ang tiyahin ko."],
     "soap dispenser": ["A container that releases a little liquid soap at a time.", "Lalagyang naglalabas ng kaunting likidong sabon sa bawat pindot.", "I press the soap dispenser before washing my hands.", "Pinipindot ko ang lalagyan ng likidong sabon bago maghugas ng kamay."],
     "flower": ["The part of a plant that can make seeds.", "Bahagi ng halaman na maaaring makabuo ng mga buto.", "A flower grows beside our door.", "May bulaklak na tumutubo sa tabi ng aming pinto."],

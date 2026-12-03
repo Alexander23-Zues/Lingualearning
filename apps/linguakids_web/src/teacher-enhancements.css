@@ -93,3 +93,47 @@
 .recording-list{display:grid;gap:16px;margin:20px 0}.recording-list .panel{padding:20px;min-width:0}.recording-list strong{overflow-wrap:anywhere}.recording-list audio{display:block;width:100%;max-width:480px;margin-top:16px}.recording-list .actions{flex-wrap:wrap}.student-record-tabs{flex-wrap:wrap}
 @media(min-width:681px){.lk-adventure:has(.quest-start-choice){grid-template-rows:170px minmax(0,1fr) 96px}}
 @media(prefers-reduced-motion:no-preference){.analytics-legend a,.analytics-footer a{transition:background-color .16s,color .16s}}
+
+@media (max-width: 600px) {
+  :root:root .workspace[data-role="educator"] .workspace-header { min-height:60px; padding-block:8px; }
+  :root:root .workspace[data-role="educator"] .teacher-class-dashboard > .page-intro { padding:16px; }
+  :root:root .workspace[data-role="educator"] .teacher-class-dashboard > .page-intro > .field {
+    align-self:stretch;
+    width:100%;
+  }
+  :root:root .workspace[data-role="educator"] .teacher-home-actions :is(a, button) {
+    min-height:52px;
+    overflow-wrap:normal;
+  }
+}
+:root:root .workspace[data-role="educator"] [data-section="reports"] .gradebook-actions .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-height: 44px;
+}
+@media (max-width: 767px) {
+  :root:root .workspace[data-role="educator"] [data-section="reports"] > .page-intro { gap: 12px; margin-bottom: 12px; }
+  :root:root .workspace[data-role="educator"] [data-section="reports"] > .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0;
+    margin: 12px 0;
+    overflow: hidden;
+    border: 1px solid #dfe5ee;
+    border-radius: 14px;
+    background: white;
+  }
+  :root:root .workspace[data-role="educator"] [data-section="reports"] > .stats .stat {
+    display: block;
+    padding: 10px 12px;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  :root:root .workspace[data-role="educator"] [data-section="reports"] > .stats .stat:nth-child(odd) { border-right: 1px solid #e5eaf1; }
+  :root:root .workspace[data-role="educator"] [data-section="reports"] > .stats .stat:nth-child(-n+2) { border-bottom: 1px solid #e5eaf1; }
+  :root:root .workspace[data-role="educator"] [data-section="reports"] > .stats .stat-icon { display: none; }
+  :root:root .workspace[data-role="educator"] [data-section="reports"] > .stats .stat strong { font-size: 1.3rem; line-height: 1.2; }
+  :root:root .workspace[data-role="educator"] [data-section="reports"] > .stats .stat small { font-size: .78rem; }
+}

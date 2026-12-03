@@ -3,10 +3,10 @@ import {ModelEvidence} from './backup-transfer';
 import { uiText, useUiLanguage } from "./i18n";
 import { stopSpeech, useSpeechState } from "./speech";
 import { ListenButton } from "./listen-button";
-import {TranslationPractice} from "./translation-practice";
 import {ObjectTranslator} from "./object-translator";
+import {photoObjectName} from "./object-vocabulary";
 import { MissionReadingLine } from "./adventure/MissionReadingLine";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useApp } from "./context";
 import { dateText, download, errorText } from "./domain";
 import { classroomSentences } from "./classroom-materials";
@@ -26,7 +26,7 @@ import {
 
 const TRANSLATION_LIMIT = 300;
 
-export function Translator({ student = false, initialText = "", initialPractice = false }) {
+export function Translator({ student = false, initialText = "" }) {
   const interfaceLanguage = useUiLanguage();
   const { repository, child, data, user } = useApp(),
     action = useAction();
@@ -35,8 +35,8 @@ export function Translator({ student = false, initialText = "", initialPractice 
     [result, setResult] = useState(""),
     [save, setSave] = useState(false),
     [history, setHistory] = useState(null);
-  const practiceButton = useRef(null);
-  const [practicing, setPracticing] = useState(initialPractice);
+  const [mode, setMode] = useState("text");
+  const modeId = useId();
   const [photoBusy, setPhotoBusy] = useState(false);
   const [objectWord, setObjectWord] = useState(null);
   const busy = action.busy || photoBusy;
@@ -44,7 +44,7 @@ export function Translator({ student = false, initialText = "", initialPractice 
   const label = (english, filipino) => interfaceLanguage === "fil" ? filipino : english;
   const speech = useSpeechState();
   const sampleGrade = user?.grade_levels?.[0] || 1;
-  const canUsePhotoVocabulary = student || user?.role === "educator";
+  const canUsePhotoVocabulary = !student && user?.role === "educator";
 
   function useObjectWord(word, language) {
     stopSpeech();
@@ -52,8 +52,8 @@ export function Translator({ student = false, initialText = "", initialPractice 
     const from = language === "en" ? "fil" : "en";
     setObjectWord(word);
     setSource(from);
-    setText(word[from]);
-    setResult(word[language]);
+    setText(photoObjectName(word, from));
+    setResult(photoObjectName(word, language));
   }
 
   function clearPhotoWord() {
@@ -89,28 +89,15 @@ export function Translator({ student = false, initialText = "", initialPractice 
       setResult(value.translation);
     });
   }
-  if (student && practicing) {
-    return <TranslationPractice repository={repository} token={child?.token} language={interfaceLanguage} onBack={() => {
-      stopSpeech();
-      setPracticing(false);
-      requestAnimationFrame(() => practiceButton.current?.focus());
-    }}/>;
-  }
   return (
-    <>
-      <div className="page-intro">
-        <div>
-          {!student && <span className="eyebrow">{uiText("BUILD A BRIDGE BETWEEN LANGUAGES")}</span>}
-          <h2>{uiText("English ↔ Filipino")}</h2>
-          <p>{student ? label("Type a sentence or take a photo to translate an object’s name.", "Mag-type ng pangungusap o kumuha ng larawan para isalin ang pangalan ng isang bagay.") : uiText("Short sentences. New connections. Always review a machine translation before teaching it.")}</p>
-        </div>
-        {student && <Button type="button" variant="secondary" icon="book" ref={practiceButton} disabled={busy}
-          onClick={() => { stopSpeech(); setPracticing(true); }}>
-          {label("Practice translating", "Magsanay magsalin")}
-        </Button>}
+    <div className="translator-workspace">
+      <div className="page-intro translator-intro">
+        <h2>{uiText("English ↔ Filipino")}</h2>
         {!student && (
           <Button
+            type="button"
             variant="secondary"
+            disabled={busy}
             onClick={() =>
               action.run(async () =>
                 setHistory(await repository.api("/v1/ai/history")),
@@ -119,10 +106,27 @@ export function Translator({ student = false, initialText = "", initialPractice 
           >{uiText("My history")}</Button>
         )}
       </div>
-      <form className="translator panel" data-collection-draft="ignore" onSubmit={translate}>
-        {canUsePhotoVocabulary && <ObjectTranslator language={interfaceLanguage} target={target} selected={objectWord?.en}
-          grade={student ? child?.child?.grade_level ?? 1 : sampleGrade}
-          disabled={action.busy} onUse={useObjectWord} onReset={clearPhotoWord} onBusyChange={setPhotoBusy}/>}
+      {canUsePhotoVocabulary && <div className="translator-tools">
+        <div className="translator-modes" role="group" aria-label={label("Translation mode", "Paraan ng pagsasalin")}>
+          <Button type="button" variant="secondary" icon="letters" aria-pressed={mode === "text"}
+            aria-controls={modeId + "-text"} disabled={busy && mode !== "text"}
+            onClick={() => { stopSpeech(); setMode("text"); }}>
+            {label("Text", "Teksto")}
+          </Button>
+          <Button type="button" variant="secondary" icon="camera" aria-pressed={mode === "photo"}
+            aria-controls={modeId + "-photo"} disabled={busy && mode !== "photo"}
+            onClick={() => { stopSpeech(); setMode("photo"); }}>
+            {label("Camera & photos", "Camera at larawan")}
+          </Button>
+        </div>
+      </div>}
+      {canUsePhotoVocabulary && <div id={modeId + "-photo"} hidden={mode !== "photo"}>
+        <ObjectTranslator language={interfaceLanguage} target={target} selected={objectWord?.en}
+          grade={sampleGrade}
+          disabled={action.busy} onUse={useObjectWord} onReset={clearPhotoWord} onBusyChange={setPhotoBusy}/>
+        {speech.error && <Notice error>{uiText(speech.error)}</Notice>}
+      </div>}
+      <form id={modeId + "-text"} hidden={mode !== "text"} className="translator panel" data-collection-draft="ignore" onSubmit={translate}>
         <div className="translator-languages">
           <strong>{source === "en" ? uiText("English") : uiText("Filipino")}</strong>
           <button
@@ -144,28 +148,37 @@ export function Translator({ student = false, initialText = "", initialPractice 
           <strong>{source === "en" ? uiText("Filipino") : uiText("English")}</strong>
         </div>
         <div className="translator-columns">
-          <textarea
-            required
-            maxLength={TRANSLATION_LIMIT}
-            lang={source === "fil" ? "tl" : "en"}
-            rows={7}
-            aria-label={uiText("Text to translate")}
-            placeholder={student ? (source === "en" ? "Halimbawa: The cat has a red cap." : "Halimbawa: May pulang sumbrero ang pusa.") : uiText("Type a short sentence…")}
-            value={text}
-            disabled={busy}
-            onChange={(e) => {
-              if (result) stopSpeech();
-              setText(e.target.value);
-              setResult("");
-              setObjectWord(null);
-            }}
-          />
-          <div className="translation-output" lang={target} aria-live="polite">
-            {result || <span>{uiText("Your translation will appear here.")}</span>}
+          <div className="translator-compose">
+            <textarea
+              required
+              maxLength={TRANSLATION_LIMIT}
+              lang={source === "fil" ? "tl" : "en"}
+              rows={3}
+              aria-label={uiText("Text to translate")}
+              placeholder={student ? (source === "en" ? "Halimbawa: The cat has a red cap." : "Halimbawa: May pulang sumbrero ang pusa.") : uiText("Type a short sentence…")}
+              value={text}
+              disabled={busy}
+              onChange={(e) => {
+                if (result) stopSpeech();
+                setText(e.target.value);
+                setResult("");
+                setObjectWord(null);
+              }}
+            />
+            <div className="translator-submit">
+              <small>{text.length}/{TRANSLATION_LIMIT}</small>
+              <Button type="submit" disabled={busy || !text.trim()}>
+                {action.busy ? uiText("Translating…") : student && interfaceLanguage === "fil" ? "Isalin" : uiText("Translate")}
+                <Icon name="arrow" />
+              </Button>
+            </div>
+          </div>
+          <div className="translation-output" lang={target === "fil" ? "tl" : "en"} aria-live="polite">
+            <strong lang={interfaceLanguage}>{label("Translation", "Salin")}</strong>
+            <div>{result || <span>{uiText("Your translation will appear here.")}</span>}</div>
           </div>
         </div>
-        <div className="translator-bottom">
-          <small>{text.length}/{TRANSLATION_LIMIT}</small>
+        {!student && <div className="translator-bottom">
           {!student && !text && (
             <Button type="button" variant="secondary" disabled={action.busy} onClick={() => {
               setText(classroomSentences[sampleGrade][source]);
@@ -180,11 +193,7 @@ export function Translator({ student = false, initialText = "", initialPractice 
                 onChange={(e) => setSave(e.target.checked)}
               />{uiText("Save my private history")}</label>
           )}
-          <Button type="submit" disabled={busy || !text.trim()}>
-            {action.busy ? uiText("Translating…") : student && interfaceLanguage === "fil" ? "Isalin" : uiText("Translate")}
-            <Icon name="arrow" />
-          </Button>
-        </div>
+        </div>}
         {result && (
           <div className="actions">
             {student && <ListenButton text={text.trim()} language={source} reading disabled={busy}>
@@ -213,8 +222,8 @@ export function Translator({ student = false, initialText = "", initialPractice 
           </div>
         )}
         {canUsePhotoVocabulary && result && speech.error && <Notice error>{uiText(speech.error)}</Notice>}
-        {action.error && <Notice error>{action.error}</Notice>}
       </form>
+      {action.error && <Notice error>{action.error}</Notice>}
       {history && (
         <Modal
           title={uiText("My translation history")}
@@ -236,7 +245,7 @@ export function Translator({ student = false, initialText = "", initialPractice 
           )}
         </Modal>
       )}
-    </>
+    </div>
   );
 }
 const MAX_RECORDING_SECONDS = 45;

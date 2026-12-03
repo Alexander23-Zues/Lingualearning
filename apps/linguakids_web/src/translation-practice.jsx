@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useId, useRef, useState} from "react";
+import {useCallback, useEffect, useRef, useState} from "react";
 import {ListenButton} from "./listen-button";
 import {stopSpeech, useSpeechState} from "./speech";
 import {Button, Notice, useAction} from "./ui";
@@ -152,7 +152,6 @@ function SentencePractice({exercise, language, position, onSave}) {
 export function TranslationPractice({repository, token, language, onBack}) {
   const {progress, unavailable, refresh, request} = useDailyPractice(repository, token);
   const say = (en, fil) => language === "en" ? en : fil;
-  const headingId = useId();
   const done = progress?.completed === DAILY_SENTENCES;
   const dayNumber = practiceDayNumber(progress?.day, progress?.first_day);
   const exerciseVersion = progress?.exercise_version ?? 1;
@@ -162,14 +161,11 @@ export function TranslationPractice({repository, token, language, onBack}) {
     ? dailyExercises(progress.grade_level, progress.day, exerciseStart, exerciseVersion)[progress.completed]
     : null;
 
-  return <section className="translation-practice" aria-labelledby={headingId}>
+  return <section className="translation-practice" aria-label={say("Daily translation practice", "Araw-araw na pagsasanay sa pagsasalin")}>
     <div className="page-intro">
-      <div>
-        <h2 id={headingId}>{say("Practice translating", "Magsanay magsalin")}</h2>
-        <p>{say("Practice 10 English-to-Filipino sentences a day.", "Magsanay magsalin ng 10 pangungusap mula Ingles papuntang Filipino bawat araw.")}</p>
-      </div>
+      <p>{say("Translate 10 English sentences into Filipino each day.", "Magsalin ng 10 pangungusap mula Ingles papuntang Filipino araw-araw.")}</p>
       <Button type="button" variant="secondary" icon="back" onClick={onBack}>
-        {say("Back to translator", "Bumalik sa Tagasalin")}
+        {say("Back to map", "Bumalik sa mapa")}
       </Button>
     </div>
     {!progress && (unavailable ?

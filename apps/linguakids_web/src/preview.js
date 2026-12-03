@@ -4,19 +4,23 @@ import {splitReadingText} from './reading-parts';
 // Demonstration data belongs only to the explicitly labeled offline preview.
 import {previewMissionTools} from './adventure/preview-missions';
 import {missionGamePairs} from './adventure/mission-game-pairs';
+import {homeCurriculum} from './adventure/home-curriculum';
 import {quizQuestionSetRevision} from './domain';
 import curriculum from './preview-curriculum.json';
+import {defaultPreferences} from './preferences';
 export function createPreviewRepository(config = {}) {
   const key = "linguakids.react.preview.v1",
     listeners = new Set();
   let role = sessionStorage.getItem("linguakids.react.preview-role");
+  let homeGrade = Number(sessionStorage.getItem("linguakids.react.home-grade")) || 1;
   const makeUser = (r) => ({
     id: `preview-${r}`,
-    name: r === "administrator" ? "Alex Administrator" : "Teacher Alex",
+    name: r === "administrator" ? "Alex Administrator" : r === "parent" ? "Family preview" : "Teacher Alex",
     email: config.PREVIEW_EMAIL || "preview@example.test",
     role: r,
     status: "active",
     grade_levels: [1, 2, 3, 4, 5, 6],
+    ...(r === "parent" ? {registered_grade: homeGrade, grade_levels: [homeGrade]} : {}),
   });
   const lesson = {
     id: "preview-lesson",
@@ -152,19 +156,28 @@ export function createPreviewRepository(config = {}) {
   }
   const known = new Set(data.materials.map(item => item.id));
   data.materials.push(...curriculum.materials.filter(item => !known.has(item.id)));
-  const missions=previewMissionTools(data,persist);
+  const missions=previewMissionTools(data,persist,homeCurriculum);
   const auth = () => ({
     session: role ? { user: { id: `preview-${role}` } } : null,
     recovery: false,
   });
   const emit = () => listeners.forEach((fn) => fn(auth()));
-  let prefs = {
-    locale: "en",
-    text_scale: 1,
-    reduced_motion: false,
-    muted: false,
-  };
+  function classroomSnapshot() {
+    const {homeChildren, preview_missions, translationPractice, translationPracticeStarts, ...classroom} = data;
+    return structuredClone({...classroom, attempts: data.attempts.filter(a => !homeChildren?.[a.child_id])});
+  }
   async function rpc(name, p) {
+    if (name === 'open_parent_learning_session' && role === 'parent') {
+      const id = `preview-home-${homeGrade}`;
+      const children = data.homeChildren ||= {};
+      const child = children[id] ||= {
+        id, adult_id: 'preview-parent', family: true, nickname: 'Explorer',
+        grade_level: homeGrade, avatar_key: 'tarsier', active: true, preferences: {},
+      };
+      persist();
+      return {token: `preview:${id}`, child};
+    }
+    if (role === 'parent') throw new Error('Use an educator account for classroom tools.');
     if (name === 'approve_adventure_reading') {
       const child = data.children.find(c => c.id === p.p_child_id);
       const step = child && missions.state(child).stages.flatMap(stage => stage.steps).find(item => item.id === p.p_step_id);
@@ -180,7 +193,7 @@ export function createPreviewRepository(config = {}) {
     if(name==='educator_reading_review')return {parts:[]};
     if(name==='save_adventure')return missions.save(p);
     if(name==='educator_placement')return {placement:data.preview_missions.placements[p.p_child_id]||null,has_started:missions.started(p.p_child_id),adventure:missions.state(data.children.find(c=>c.id===p.p_child_id))};
-    if (name === "workspace_snapshot") return structuredClone(data);
+    if (name === "workspace_snapshot") return classroomSnapshot();
     if (name === "learning_material_editor")
       return structuredClone(data.materials.find((m) => m.id === p.p_id));
     if (name === "open_child_session")
@@ -253,8 +266,9 @@ export function createPreviewRepository(config = {}) {
   }
   async function studentRpc(name, p, token, gamePairs) {
     const id = token.replace("preview:", ""),
-      child = data.children.find((c) => c.id === id);
+      child = data.homeChildren?.[id] || data.children.find((c) => c.id === id);
     if (!child) throw new Error("Reopen the preview profile.");
+    const available = missions.materialsFor(child);
     if (name === 'student_translation_daily') {
       const day = practiceDay();
       const daily = data.translationPractice ||= {};
@@ -284,7 +298,7 @@ export function createPreviewRepository(config = {}) {
     if (name === "close_child_session") return;
     if(name==='student_complete_tutorial')return missions.completeTutorial(child);
     if(name==='student_choose_adventure_start')throw new Error('New learners start with the tutorial.');
-    if(name==='student_adventure_state')return {...await studentRpc('student_learning_state',{},token),adventure:missions.state(child),rewards:missions.rewards(child,true),distinct_game_rounds:true};
+    if(name==='student_adventure_state')return {...await studentRpc('student_learning_state',{},token),adventure:missions.state(child),rewards:missions.rewards(child,true),distinct_game_rounds:true,...(child.family ? {home_curriculum:true} : {})};
     if(name==='student_mission_rewards')return missions.rewards(child,true);
     if(name==='student_adventure_complete'){
       const adventure = missions.state(child);
@@ -298,7 +312,7 @@ export function createPreviewRepository(config = {}) {
       if(adventure.tutorial_status==='required')throw new Error('Finish the tutorial before starting a classroom activity.');
       if(p.p_revision!==adventure.revision||!step||step.id!==adventure.current_step_id)throw new Error('Finish the current mission activity first.');
       if (step.kind === 'story') {
-        const body = data.materials.find(item => item.id === step.material_id && item.version === step.material_version)?.body;
+        const body = available.find(item => item.id === step.material_id && item.version === step.material_version)?.body;
         const count = body?.pages?.length || 1;
         const visited = p.p_answers?._visited_pages;
         if (!Array.isArray(visited) || visited.length !== count ||
@@ -307,7 +321,7 @@ export function createPreviewRepository(config = {}) {
         }
       }
       const pairs = step.kind === 'game' ? missionGamePairs(
-        data.materials.find(item => item.id === step.material_id && item.version === step.material_version)?.body.pairs || [],
+        available.find(item => item.id === step.material_id && item.version === step.material_version)?.body.pairs || [],
         stage.steps, step,
       ) : undefined;
       const result = await studentRpc('student_complete_material', {
@@ -321,9 +335,7 @@ export function createPreviewRepository(config = {}) {
     if (name === "student_learning_state")
       return {
         child,
-        materials: structuredClone(
-          data.materials.filter((m) => m.grade_level === child.grade_level),
-        ),
+        materials: structuredClone(available),
         attempts: data.attempts.filter((a) => a.child_id === id),
         stars: data.attempts
           .filter((a) => a.child_id === id)
@@ -337,7 +349,8 @@ export function createPreviewRepository(config = {}) {
         (a) => a.child_id === id && a.submission_id === p.p_submission_id,
       );
       if (existing) return existing;
-      const m = data.materials.find((m) => m.id === p.p_material_id);
+      const m = available.find((m) => m.id === p.p_material_id);
+      if (!m || m.version !== p.p_version) throw new Error('This activity is not available for your profile.');
       const questions = m.body.questions || [];
       const total = m.kind === "quiz" ? questions.length : gamePairs?.length ?? 1;
       if (gamePairs && (!total || !gamePairs.every(pair => p.p_answers?.[pair.en] === pair.fil))) {
@@ -382,7 +395,11 @@ export function createPreviewRepository(config = {}) {
       return () => listeners.delete(fn);
     },
     profile: async () => (role ? makeUser(role) : null),
-    enterPreview: async (r) => {
+    enterPreview: async (r, grade = 1) => {
+      if (r === 'parent') {
+        homeGrade = [1, 2, 3, 4, 5, 6].includes(grade) ? grade : 1;
+        sessionStorage.setItem("linguakids.react.home-grade", String(homeGrade));
+      }
       role = r;
       sessionStorage.setItem("linguakids.react.preview-role", r);
       emit();
@@ -397,10 +414,13 @@ export function createPreviewRepository(config = {}) {
         "Preview does not accept account passwords. Use the connected app.",
       );
     },
-    snapshot: async () => structuredClone(data),
-    preferences: async () => prefs,
-    savePreferences: async (_, v) => {
-      prefs = v;
+    snapshot: async () => classroomSnapshot(),
+    preferences: async id => data.preview_preferences?.[id] ?? defaultPreferences,
+    savePreferences: async (id, values) => {
+      data.preview_preferences ??= {};
+      data.preview_preferences[id] = values;
+      persist();
+      return values;
     },
     api: async (path, body) => {
       if (path === '/v1/ai/history') return data.translationHistory || [];
@@ -413,7 +433,11 @@ export function createPreviewRepository(config = {}) {
             target_language:body.target_language,model_version:'helsinki-opus-mt-pretrained-v1'}) : body
         });
         const result = await response.json().catch(()=>({}));
-        if (!response.ok) throw new Error(typeof result.detail==='string'?result.detail:'Local AI could not finish. Please retry.');
+        if (!response.ok || (translation && typeof result.translation !== 'string')) {
+          throw new Error(typeof result.detail === 'string' ? result.detail : translation
+            ? 'Translation is unavailable on this preview. Open the local preview with the translation service running.'
+            : 'Local AI could not finish. Please retry.');
+        }
         if (translation && body.save_history) {
           (data.translationHistory ||= []).unshift({id:crypto.randomUUID(),source_text:body.text,
             translation:result.translation,model_version:'helsinki-opus-mt-pretrained-v1',created_at:new Date().toISOString()});

@@ -4,7 +4,6 @@ import {ClassBaselines,StudentBaselines} from './reading-baselines';
 import {assignedGrades} from './grade-scope';
 import {matchesMissionFilter} from './adventure/teacher-analytics';
 import {TeacherEnglishAssessment} from './adventure/TeacherEnglishAssessment';
-import {StudentRecordings} from './adventure/StudentRecordings';
 import {TeacherProgressProvider,useTeacherProgress} from './adventure/TeacherProgressContext';
 import {ProgressLoadNotice,CompactMissionProgress,StudentMissionRecord,QuizDevelopmentTable} from './adventure/TeacherStudentProgress';
 import {learnerProgress,mergeRecordedAttempts} from './adventure/teacher-progress';
@@ -13,7 +12,7 @@ import { GradeAdmissions } from './grade-admissions';
 import { GradeSelect } from './grade-select';
 import { DictionaryLookup } from "./dictionary-lookup";
 import { uiText, useUiLanguage, setUiLanguage } from "./i18n";
-import { LessonArt } from "./lesson-art";
+import { normalizePreferences, textSizes } from "./preferences";
 import { DepEdSources } from "./deped-sources";
 import { MaterialGuide, MaterialVisibilityHint, materialVisibility } from './material-help';
 import { supportsWordGarden } from './word-garden';
@@ -93,9 +92,10 @@ export function WorkspaceShell() {
     { section } = useParams(),
     navigate = useNavigate(),
     [menu, setMenu] = useState(false),
+    [desktopSidebar, setDesktopSidebar] = useState(true),
     [compact, setCompact] = useState(() => window.matchMedia?.("(max-width: 1100px)")?.matches ?? false),
     navigationRef = useRef(null),
-    menuButtonRef = useRef(null);
+    menuOpener = useRef(null);
   useEffect(() => {
     const media = window.matchMedia?.("(max-width: 1100px)");
     if (!media) return;
@@ -128,7 +128,7 @@ export function WorkspaceShell() {
       cancelAnimationFrame(frame);
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", onKey);
-      menuButtonRef.current?.focus({ preventScroll: true });
+      menuOpener.current?.focus({ preventScroll: true });
     };
   }, [menu, compact]);
   if (!ready) return <Loading />;
@@ -148,10 +148,18 @@ export function WorkspaceShell() {
   const legacyAdminTarget = user.role === "administrator" ? adminLegacyDestination(section) : null;
   if (legacyAdminTarget) return <Navigate to={legacyAdminTarget} replace />;
   if (!canVisit(user, section)) return <Navigate to={homeFor(user)} replace />;
-  const items = user.role === "administrator" ? adminNav : educatorNav,
-    title = items.find(([key]) => key === section)?.[1];
+  const isAdmin = user.role === "administrator";
+  const items = isAdmin ? adminNav : educatorNav;
+  const title = items.find(([key]) => key === section)?.[1];
+  const quickLinks = isAdmin
+    ? [["overview", "Home", "home"], ["educators", "Educators", "users"], ["resources", "Resources", "book"], ["reports", "Reports", "chart"]]
+    : [["home", "Overview", "home"], ["students", "Students", "users"], ["journey", "Missions", "layers"], ["reports", "Gradebook", "chart"]];
+  function openMenu(event) {
+    menuOpener.current = event.currentTarget;
+    setMenu(true);
+  }
   return (
-    <div className="workspace" data-role={user.role}>
+    <div className="workspace" data-role={user.role} data-sidebar-collapsed={!compact && !desktopSidebar || undefined}>
       <aside ref={navigationRef} id="workspace-navigation" className={`sidebar ${menu ? "open" : ""}`}
         role={compact && menu ? "dialog" : undefined} aria-modal={compact && menu ? true : undefined}
         aria-label={compact && menu ? uiText("Workspace menu") : undefined}>
@@ -175,12 +183,11 @@ export function WorkspaceShell() {
         <header className="workspace-header">
           <div className="header-title">
             <button
-              ref={menuButtonRef}
-              className="icon-button mobile-menu"
-              aria-label={uiText("Open navigation")}
-              aria-expanded={menu}
+              className="icon-button mobile-menu workspace-header-menu"
+              aria-label={uiText(compact || !desktopSidebar ? "Open navigation" : "Close navigation")}
+              aria-expanded={compact ? menu : desktopSidebar}
               aria-controls="workspace-navigation"
-              onClick={() => setMenu(!menu)}
+              onClick={compact ? openMenu : () => setDesktopSidebar(visible => !visible)}
             >
               <Icon name="menu" />
             </button>
@@ -267,17 +274,14 @@ export function WorkspaceShell() {
           <TeacherProgressProvider><Outlet /></TeacherProgressProvider>
         </main>
         <nav className="mobile-bottom-nav" aria-label={uiText("Quick navigation")}>
-          {(user.role === "administrator"
-            ? [["overview", "Home", "home"], ["educators", "Educators", "users"], ["resources", "Resources", "book"]]
-            : [["home", "Overview", "home"], ["students", "Students", "users"], ["journey", "Missions", "layers"], ["reports", "Gradebook", "chart"]]
-          ).map(([key, label, icon]) => (
+          {quickLinks.map(([key, label, icon]) => (
             <Link key={key} to={`/workspace/${key}`} aria-current={key === section ? "page" : undefined}>
               <Icon name={icon} /><span>{uiText(label)}</span>
             </Link>
           ))}
           <button type="button" aria-label={uiText("More tools")} aria-expanded={menu} aria-controls="workspace-navigation"
-            className={!(user.role==='administrator'?["overview","educators","resources"]:["home","students","journey","reports"]).includes(section) ? "active" : ""}
-            onClick={() => setMenu(true)}><Icon name="menu" /><span>{uiText("More")}</span></button>
+            className={quickLinks.some(([key]) => key === section) ? undefined : "active"}
+            onClick={openMenu}><Icon name="menu" /><span>{uiText("More")}</span></button>
         </nav>
         <div className="workspace-footer">{uiText("A little progress, every day. ")}<span>{uiText("LinguaKids")}</span>
         </div>
@@ -325,7 +329,7 @@ export function WorkspacePage() {
       ) : section === "reports" ? (
         <Reports />
       ) : section === "settings" ? (
-        <Settings />
+        <Settings key={user.id} />
       ) : section === "audit" ? (
         <Audit />
       ) : section === "translator" ? (
@@ -588,6 +592,8 @@ function materialLanguages(material) {
   ].filter(Boolean);
 }
 
+const materialIcons = {lesson: 'layers', story: 'book', game: 'game', quiz: 'check', dictionary: 'letters', vocabulary: 'letters'};
+
 export function Materials({ section = "resources" }) {
   useUiLanguage();
   const [readerMode, setReaderMode] = useState('matching');
@@ -758,10 +764,6 @@ export function Materials({ section = "resources" }) {
   const gardenWordCount = gardenSets.reduce((total, material) => total + material.body.pairs.length, 0);
   const [gardenSetId, setGardenSetId] = useState("");
   const activeGardenSet = gardenSets.find((material) => material.id === gardenSetId) || gardenMaterial;
-  function changeMaterialPage(page) {
-    setMaterialPage(page);
-    document.querySelector('.material-grid')?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
-  }
   async function edit(m) {
     await action.run(async () => {
       const editable = await repository.rpc("learning_material_editor", {
@@ -824,7 +826,7 @@ export function Materials({ section = "resources" }) {
               : lessonLibrary
                 ? uiText("Lessons & learning materials")
               : section === "resources"
-                ? uiText("Your classroom resources")
+                ? uiText("My resources")
                 : uiText("Discover {0}", [kind === "game" ? "activities & games" : kind === "quiz" ? "quizzes & worksheets" : kind === "story" ? "stories" : kind + "s"])}
           </h2>
           <p>
@@ -950,7 +952,7 @@ export function Materials({ section = "resources" }) {
       <p className="result-count" role="status">{rows.length} {rows.length === 1 ? uiText("material") : uiText("materials")}</p>
       {gardenMaterial && <section className="garden-feature" aria-label={uiText("Word Garden")}>
         <div>
-          <h3>{uiText("Word Garden 🌱")}</h3>
+          <h3>{uiText("Word Garden")}</h3>
           <small>{uiText("Grade ")}{gardenMaterial.grade_level} · {gardenWordCount || gardenMaterial.body.pairs.length}{uiText(" words")}{gardenSets.length > 1 && uiText(" in {0} sets", [gardenSets.length])}
           </small>
         </div>
@@ -964,45 +966,25 @@ export function Materials({ section = "resources" }) {
           <Button icon="game" onClick={() => {setReaderMode("word-builder");setReader(activeGardenSet);}}>{uiText("Play Word Garden")}</Button>
         </div>
       </section>}
-      <div className="material-grid">
-        {visibleRows.map((m, i) => (
+      <AdminPagination page={currentPage} pageCount={pageCount} total={rows.length} pageSize={pageSize}
+        onChange={setMaterialPage} onPageSizeChange={setPageSize}/>
+      <div className="material-grid teaching-library-list">
+        {visibleRows.map(m => (
           <article className="material-card" key={m.id}>
-            <button
-              className={`material-cover color-${i % 5}`}
-              onClick={() => previewMaterial(m)}
-              aria-label={uiText("Preview {0}", [m.title])}
-            >
-              {m.kind === "lesson" ? (<LessonArt material={m} />) : m.kind === "story" ? (
-                <AnimalScene scene={m.body?.cover_scene || 0} label={m.title} />
-              ) : (
-                <span>
-                  {
-                    {
-                      lesson: "🌱",
-                      story: "📖",
-                      game: "🧩",
-                      quiz: "✏️",
-                      dictionary: "🦉",
-                      vocabulary: "🦋",
-                    }[m.kind]
-                  }
-                </span>
-              )}
-              {!admin && <small>{uiText("GRADE ")}{m.grade_level}</small>}
-            </button>
-            <div className="card-body">
+            <span className="teaching-library-icon" data-kind={m.kind}><Icon name={materialIcons[m.kind] || 'folder'} /></span>
+            <div className="card-body teaching-library-text">
               <div className="card-badges">
                 <Badge>{m.kind}</Badge>
                 <Badge>{m.status}</Badge>
-                {admin && <Badge>{uiText("Grade ")}{m.grade_level}</Badge>}
+                <Badge>{uiText("Grade {0}", [m.grade_level])}</Badge>
+                {m.curriculum?.quarter && <Badge>{uiText("Quarter {0}", [m.curriculum.quarter])}</Badge>}
               </div>
               <h3>{materialTitle(m)}</h3>
-              <p>{m.summary || uiText("A new opportunity to discover and learn.")}</p>
-              <small>
-                {m.curriculum?.reference_title || uiText("Supplemental enrichment")}
-              </small>
-              <div className="card-actions">
-                <Button variant="secondary" onClick={() => previewMaterial(m)}>{uiText("Preview")}</Button>
+              {m.summary && <p>{m.summary}</p>}
+              {m.curriculum?.reference_title && <small>{m.curriculum.reference_title}</small>}
+            </div>
+            <div className="card-actions">
+                <Button variant="secondary" icon="book" onClick={() => previewMaterial(m)}>{uiText("Preview")}</Button>
                 {!admin && section !== "downloads" && ["published", "classroom"].includes(m.status) &&
                   <Link className="button" to={`/workspace/journey?view=levels&grade=${m.grade_level}&material=${encodeURIComponent(m.id)}`}>{uiText("Place in missions")}</Link>}
                 {admin && <Button variant="secondary" onClick={() => {setReviewDecision('');setReview(m);}}>{uiText("Review")}</Button>}
@@ -1019,7 +1001,6 @@ export function Materials({ section = "resources" }) {
                     }
                   />
                 </button>
-              </div>
               <MoreActions>
                 {(admin ||
                   (m.owner_id === user.id && m.status !== "published")) && (
@@ -1055,8 +1036,6 @@ export function Materials({ section = "resources" }) {
           </article>
         ))}
       </div>
-      <AdminPagination page={currentPage} pageCount={pageCount} total={rows.length} pageSize={pageSize}
-        onChange={changeMaterialPage} onPageSizeChange={setPageSize}/>
       {!rows.length && (
         <Empty title={activeFilters.length ? uiText('No matching materials') : section === "downloads" ? uiText("No saved downloads yet") : uiText("Your next discovery is waiting")} action={activeFilters.length ? <Button variant="secondary" onClick={clearFilters}>{"Clear filters"}</Button> : null}>
           {activeFilters.length ? uiText('Remove a filter or try another search to find more activities.') : section === "downloads"
@@ -1078,6 +1057,7 @@ export function Materials({ section = "resources" }) {
         <MaterialReader
           key={reader.id}
           material={reader}
+          moduleReview
           initialGameMode={readerMode}
           onClose={() => {setReader(null);setReaderMode('matching');}}
         />
@@ -1145,7 +1125,7 @@ export function Students() {
     [page,setPage] = useState(1);
   useEffect(()=>{setGrade(routedGrade);},[routedGrade]);
   useEffect(()=>{setPage(1);},[query,grade,active,missionFilter]);
-  useEffect(()=>{const id=params.get('student');if(id){const found=data.children.find(child=>child.id===id);if(found)setDetail(found);}},[params,data.children]);
+  const selectedStudent = detail || data.children.find(child => child.id === params.get('student'));
   const closeDetail=()=>{setDetail(null);if(params.has('student')){const next=new URLSearchParams(params);next.delete('student');setParams(next,{replace:true});}};
   const rows = data.children.filter(
     (c) =>
@@ -1157,7 +1137,8 @@ export function Students() {
   );
   const gradeTwoRosterPending=grade==='2'&&assigned.includes(2)&&!repository?.preview&&user?.account_kind!=='review'&&
     !data.children.some(child=>child.grade_level===2&&!child.is_demo);
-  const pageCount=Math.max(1,Math.ceil(rows.length/12)),currentPage=Math.min(page,pageCount);
+  const pageSize = 10;
+  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize)), currentPage = Math.min(page, pageCount);
   return (
     <>
       <div className="page-intro">
@@ -1199,8 +1180,8 @@ export function Students() {
         ]}/>
       </Toolbar>
       {action.error && <Notice error>{action.error}</Notice>}
-      {rows.length>0&&<TeacherRoster records={data.records} students={rows.slice((currentPage-1)*12,currentPage*12)} progress={progress} attempts={data.attempts} busy={action.busy} onDetails={setDetail} onEdit={setEditor} onOpen={child=>action.run(async()=>{await openStudent(child.id);navigate('/student');})}/>}
-      {rows.length>0&&<div className="teacher-progress-refresh" aria-label={uiText('Student pages')}><span>{uiText('{0} students · Page {1} of {2}',[rows.length,currentPage,pageCount])}</span><div className="actions"><Button variant="secondary" disabled={currentPage<=1} onClick={()=>setPage(currentPage-1)}>{uiText('Previous')}</Button><Button variant="secondary" disabled={currentPage>=pageCount} onClick={()=>setPage(currentPage+1)}>{uiText('Next')}</Button></div></div>}
+      <AdminPagination label="Student pages" page={currentPage} pageCount={pageCount} total={rows.length} pageSize={pageSize} onChange={setPage}/>
+      {rows.length>0&&<TeacherRoster records={data.records} students={rows.slice((currentPage-1)*pageSize,currentPage*pageSize)} progress={progress} attempts={data.attempts} busy={action.busy} onDetails={setDetail} onEdit={setEditor} onOpen={child=>action.run(async()=>{await openStudent(child.id);navigate('/student');})}/>}
       {!rows.length && (
         <Empty title={uiText(gradeTwoRosterPending?'Grade 2 school roster pending':data.children.length?'No students match these filters':'No students yet')}>
           {uiText(gradeTwoRosterPending?'Grade 2 student profiles will appear here after the school provides its roster.':data.children.length?'Change your search or filters to find a student.':'Add a student profile to begin tracking missions.')}
@@ -1219,10 +1200,11 @@ export function Students() {
         />
       )}{" "}
       {baselines&&<ClassBaselines records={data.records} children={data.children} onClose={()=>setBaselines(false)} onStudent={child=>{setBaselines(false);setDetail({...child,baseline:true});}}/>}
-      {detail && (
+      {selectedStudent && (
         <StudentDetail
-          child={data.children.find((c) => c.id === detail.id) || detail}
-          initialTab={detail.baseline?'baseline':['placement','recordings'].includes(params.get('tab'))?params.get('tab'):'missions'}
+          key={selectedStudent.id}
+          child={data.children.find(child => child.id === selectedStudent.id) || selectedStudent}
+          initialTab={selectedStudent.baseline?'baseline':params.get('tab')==='placement'?'placement':'missions'}
           onClose={closeDetail}
         />
       )}
@@ -1267,13 +1249,12 @@ function StudentDetail({ child, onClose, initialTab='missions' }) {
         >{uiText("Results")}</button>
         <button className={tab==='baseline'?'active':''} onClick={()=>setTab('baseline')}>{uiText('Baseline assessment')}</button>
         <button className={tab==='placement'?'active':''} onClick={()=>setTab('placement')}>{uiText('English assessment')}</button>
-        <button className={tab==='recordings'?'active':''} onClick={()=>setTab('recordings')}>{uiText('Recordings')}</button>
       </div>
       <div className="actions student-record-controls"><Button disabled={!child.active || action.busy} onClick={start}>{uiText("Continue assigned mission")}</Button><Button variant="secondary" disabled={progress.loading} onClick={progress.refresh}>{uiText('Refresh mission progress')}</Button></div>
       {action.error && <Notice error>{action.error}</Notice>}
-      {tab==='recordings'?<StudentRecordings child={child}/>:tab==='placement'?<TeacherEnglishAssessment key={child.id} child={child}/>:tab==='baseline'?<StudentBaselines child={child} records={data.records}/>:tab === "results" ? <><QuizDevelopmentTable attempts={attempts}/>{pending.length>0&&<Notice>{uiText('Awaiting online scoring')}: {pending.length}. {uiText('Pending responses are saved separately and do not count as a grade.')}</Notice>}<h3>{uiText('All recorded attempts')}</h3><AttemptTable attempts={attempts} children={data.children}/></> : <StudentMissionRecord child={child} onPreview={setReader}/>}
+      {tab==='placement'?<TeacherEnglishAssessment key={child.id} child={child}/>:tab==='baseline'?<StudentBaselines child={child} records={data.records}/>:tab === "results" ? <><QuizDevelopmentTable attempts={attempts}/>{pending.length>0&&<Notice>{uiText('Awaiting online scoring')}: {pending.length}. {uiText('Pending responses are saved separately and do not count as a grade.')}</Notice>}<h3>{uiText('All recorded attempts')}</h3><AttemptTable attempts={attempts} children={data.children}/></> : <StudentMissionRecord child={child} onPreview={setReader}/>}
       {reader && (
-        <MaterialReader material={reader} onClose={() => setReader(null)} />
+        <MaterialReader material={reader} moduleReview onClose={() => setReader(null)} />
       )}
     </Modal>
   );
@@ -1443,7 +1424,7 @@ export function Records({ kind, compact = false }) {
           )}
         </Modal>
       )}
-      {sequence && (sequenceMaterial ? <MaterialReader key={sequenceMaterial.id} material={sequenceMaterial} onClose={advanceSequence}/>
+      {sequence && (sequenceMaterial ? <MaterialReader key={sequenceMaterial.id} material={sequenceMaterial} moduleReview onClose={advanceSequence}/>
         : <Modal title={uiText("Activity unavailable")} onClose={()=>setSequence(null)}>
             <p>{uiText("This activity is no longer available. You can skip it and continue the teaching sequence.")}</p>
             <div className="modal-actions"><Button variant="secondary" onClick={()=>setSequence(null)}>{uiText("Close sequence")}</Button>
@@ -1454,9 +1435,17 @@ export function Records({ kind, compact = false }) {
 }
 function AttemptTable({ attempts, children }) {
   useUiLanguage();
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
+  const pageCount = Math.max(1, Math.ceil(attempts.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const rows = [...attempts].sort((a, b) => Date.parse(b.completed_at) - Date.parse(a.completed_at))
+    .slice((currentPage - 1) * pageSize, currentPage * pageSize);
   return !attempts.length ? (
     <Empty title={uiText("No recorded activities yet")} />
   ) : (
+    <>
+    <AdminPagination label="Attempt pages" page={currentPage} pageCount={pageCount} total={attempts.length} pageSize={pageSize} onChange={setPage}/>
     <div className="table-wrap">
       <table>
         <thead>
@@ -1471,9 +1460,7 @@ function AttemptTable({ attempts, children }) {
           </tr>
         </thead>
         <tbody>
-          {[...attempts]
-            .sort((a, b) => new Date(b.completed_at) - new Date(a.completed_at))
-            .map((a) => (
+          {rows.map((a) => (
               <tr key={a.id}>
                 <td>
                   {children.find((c) => c.id === a.child_id)?.nickname ||
@@ -1495,6 +1482,7 @@ function AttemptTable({ attempts, children }) {
         </tbody>
       </table>
     </div>
+    </>
   );
 }
 export function Reports() {
@@ -1506,7 +1494,9 @@ export function Reports() {
     [history, setHistory] = useState(false),
     [quiz, setQuiz] = useState(""),
     [query, setQuery] = useState(""),
-    [copied, setCopied] = useState(false);
+    [copyStatus, setCopyStatus] = useState(""),
+    [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [grade, child, quiz, query, history]);
   const missionProgress=useTeacherProgress();
   const reportingData={...data,attempts:mergeRecordedAttempts(data.attempts,missionProgress.learners.flatMap(learner=>learner.quiz_attempts||[])).filter(attempt=>attempt.assessment_type!=='pending_online_scoring')};
   const children = data.children.filter(
@@ -1540,6 +1530,9 @@ export function Reports() {
   const results = matrix.rows.flatMap((row) =>
     row.cells.filter((c) => c.attempt).map((c) => c.attempt),
   );
+  const pageSize = 10;
+  const pageCount = Math.max(1, Math.ceil(matrix.rows.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
   const average = results.length
     ? results.reduce((n, a) => n + (a.correct_count / a.total_count) * 100, 0) /
       results.length
@@ -1590,32 +1583,35 @@ export function Reports() {
         <div>
           <span className="eyebrow">{uiText("CELEBRATE WHAT THEY'VE LEARNED")}</span>
           <h2>{uiText("Reports & gradebook")}</h2>
-          <p>{uiText("Latest quiz results stay separate from missing work. All past attempts remain available.")}</p>
         </div>
-        <Button
-          icon="download"
-          onClick={() =>
+        <div className="gradebook-actions">
+          <Button icon="download" onClick={() =>
             download(history ? "linguakids-activity-history.csv" : "linguakids-gradebook.csv", csvText(exported), "text/csv;charset=utf-8")
-          }
-        >{uiText("Export CSV")}</Button>
+          }>{uiText("Export CSV")}</Button>
+          <details className="gradebook-options">
+            <summary className="button secondary">{uiText("More actions")} <span aria-hidden="true">⌄</span></summary>
+            <div>
+              <Button variant="ghost" icon="refresh" onClick={event => {
+                event.currentTarget.closest("details").open = false;
+                refresh();
+              }}>{uiText("Refresh records")}</Button>
+              <Button variant="ghost" onClick={async event => {
+                event.currentTarget.closest("details").open = false;
+                try {
+                  await navigator.clipboard.writeText(csvText(exported));
+                  setCopyStatus("copied");
+                } catch {
+                  setCopyStatus("unavailable");
+                }
+              }}>{uiText("Copy CSV")}</Button>
+            </div>
+          </details>
+        </div>
       </div>
-      <div className="actions">
-        <Button variant="secondary" icon="refresh" onClick={refresh}>{uiText("Refresh records")}</Button>
-        <Button
-          variant="secondary"
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(csvText(exported));
-              setCopied(true);
-            } catch {
-              setCopied(false);
-            }
-          }}
-        >{uiText("Copy CSV")}</Button>
-      </div>
-      {copied && (
+      {copyStatus === "copied" && (
         <Notice>{uiText("Quiz records copied. Paste them into your spreadsheet.")}</Notice>
       )}
+      {copyStatus === "unavailable" && <Notice error>{uiText("Clipboard unavailable. Use Export CSV to download the records.")}</Notice>}
       <Stats
         items={[
           ["Students", children.length, "users"],
@@ -1633,7 +1629,7 @@ export function Reports() {
         <Search
           value={query}
           onChange={setQuery}
-          placeholder={uiText("Search student names")}
+          placeholder={uiText("Search students")}
         />
         <Select
           label={uiText("Quiz filter")}
@@ -1692,10 +1688,12 @@ export function Reports() {
       </details>
       <section className="panel">
         {history ? (
-          <AttemptTable attempts={attempts} children={data.children} />
+          <AttemptTable key={JSON.stringify([grade, child, quiz, query])} attempts={attempts} children={data.children} />
         ) : !children.length ? (
           <Empty title={uiText("No student profiles in this selection")} />
         ) : (
+          <>
+          <AdminPagination label="Gradebook pages" page={currentPage} pageCount={pageCount} total={matrix.rows.length} pageSize={pageSize} onChange={setPage}/>
           <div className="table-wrap">
             <table>
               <thead>
@@ -1709,7 +1707,7 @@ export function Reports() {
                 </tr>
               </thead>
               <tbody>
-                {matrix.rows.map((row) => (
+                {matrix.rows.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((row) => (
                   <tr key={row.child.id}>
                     <td>
                       {user.role==='educator'?<Link to={`/workspace/students?student=${encodeURIComponent(row.child.id)}`}>{row.child.nickname}</Link>:row.child.nickname}
@@ -1737,6 +1735,7 @@ export function Reports() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </section>
     </>
@@ -1772,6 +1771,7 @@ export function Educators() {
         <GradeSelect label={uiText("Grade filter")} value={grade} onChange={event=>setGrade(event.target.value)} values={[["","All grades"],...grades.map(g=>[g,`Grade ${g}`])]}/>
       </Toolbar>
       <p role="status">{uiText("Educators")}: {rows.length}</p>
+      <AdminPagination label="Educator pages" page={currentPage} pageCount={pageCount} total={rows.length} pageSize={pageSize} onChange={setPage} onPageSizeChange={setPageSize}/>
       <section className="panel">
         <div className="table-wrap">
           <table>
@@ -1813,7 +1813,6 @@ export function Educators() {
           </table>
         </div>
       </section>
-      <AdminPagination page={currentPage} pageCount={pageCount} total={rows.length} pageSize={pageSize} onChange={setPage} onPageSizeChange={setPageSize}/>
       {!rows.length && <Empty title={uiText("No matching educators")} action={<Button variant="secondary" onClick={clearFilters}>{uiText("Clear filters")}</Button>}>{uiText("Try another name, email, grade, or account status.")}</Empty>}
       {selected && (
         <Modal
@@ -1930,14 +1929,13 @@ export function Settings() {
   const [prefs, setPrefs] = useState(null), [prefsLoading,setPrefsLoading] = useState(false), [saved,setSaved] = useState(false);
   async function loadPreferences() {
     setPrefsLoading(true);action.setError("");
-    try {setPrefs(await repository.preferences(user.id));}
+    try {setPrefs(normalizePreferences(await repository.preferences(user.id)));}
     catch(error){action.setError(errorText(error));}
     finally {setPrefsLoading(false);}
   }
   useEffect(()=>{loadPreferences();},[user.id]);
   return (
     <section className="panel settings-panel">
-      <ConnectionPanel /><OnlineBackupTransfer/>
       <span className="eyebrow">{uiText("MAKE YOURSELF AT HOME")}</span>
       <h2>{uiText("Your preferences")}</h2>
       {action.error && <Notice error>{action.error}</Notice>}
@@ -1951,13 +1949,14 @@ export function Settings() {
             e.preventDefault();
             const f = new FormData(e.currentTarget);
             setSaved(false);action.run(async () => {
-              const values = {
+              const requested = normalizePreferences({
                 locale: f.get("locale"),
                 text_scale: Number(f.get("scale")),
                 reduced_motion: f.get("motion") === "on",
                 muted: f.get("muted") === "on",
-              };
-              await repository.savePreferences(user.id, values);
+              });
+              const confirmed = await repository.savePreferences(user.id, requested);
+              const values = normalizePreferences(confirmed ?? requested);
               setPrefs(values);
               document.documentElement.style.fontSize = `${values.text_scale * 16}px`;
               document.documentElement.dataset.reducedMotion = String(
@@ -1981,13 +1980,7 @@ export function Settings() {
             label={uiText("Text size")}
             name="scale"
             defaultValue={prefs.text_scale}
-            values={[
-              [0.8, "Small"],
-              [1, "Standard"],
-              [1.25, "Large"],
-              [1.5, "Extra large"],
-              [2, "Largest"],
-            ]}
+            values={textSizes}
           />
           <label className="checkbox">
             <input
@@ -2012,6 +2005,7 @@ export function Settings() {
         to={`/forgot-password?role=${user.role}`}
         state={{ email: user.email }}
       >{uiText("Change my password")}</Link>
+      <ConnectionPanel /><OnlineBackupTransfer/>
     </section>
   );
 }
@@ -2117,6 +2111,7 @@ export function Dictionary() {
       {entriesError && <Notice error>{entriesError} <Button variant="secondary" onClick={load}>{uiText("Try again")}</Button></Notice>}
       {entriesLoading && <Loading text="Loading dictionary…"/>}
       <DictionaryLookup query={query} onChange={(value) => { setQuery(value); setPage(1); }} />
+      <AdminPagination label="Dictionary pages" page={currentPage} pageCount={pageCount} total={matches.length} pageSize={pageSize} onChange={setPage} />
       <div className="dictionary-grid">
         {matches.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((e) => (
             <article className="panel" key={e.id}>
@@ -2144,7 +2139,6 @@ export function Dictionary() {
             </article>
           ))}
       </div>
-      <AdminPagination page={currentPage} pageCount={pageCount} total={matches.length} pageSize={pageSize} onChange={setPage} />
       {!entriesLoading && !entriesError && !matches.length && <Empty title={term ? uiText("No matching words") : uiText("Add a new word to your world")} />}
       {editor && (
         <Modal

@@ -16,7 +16,7 @@ export function StudentMissionSummary({child}) {
   return <div className="student-mission-summary">
     <span className={`mission-status ${summary.state}`}>{uiText(progress.loading&&!record?'Loading mission progress…':summary.label)}</span>
     {record&&<>
-      <p>{summary.stage?uiText('Level {0} · {1}',[summary.stageNumber,summary.stage.title]):uiText(summary.total?'All assigned missions finished':'Prepare this grade’s missions first')}</p>
+      {summary.stage && <p>{uiText('Level {0} · {1}', [summary.stageNumber, summary.stage.title])}</p>}
       {summary.current&&<strong>{uiText('Next: {0}',[summary.current.title])}</strong>}
       {summary.total>0&&<><progress aria-label={uiText('Mission completion for {0}',[child.nickname])} max={summary.total} value={summary.completed}/><small>{uiText('{0} of {1} mission tasks completed',[summary.completed,summary.total])} · {summary.percent}%</small></>}
     </>}
@@ -53,7 +53,26 @@ export function StudentMissionRecord({child,onPreview}) {
     <Link className="button secondary" to={`/workspace/reports?student=${encodeURIComponent(child.id)}`}>{uiText("Open learner gradebook")}</Link>
     <p>{uiText('Completed tasks show sequence progress, not a pronunciation or mastery grade.')}</p>
     {summary.current&&<div className="mission-next"><div><small>{uiText('CURRENT TASK')}</small><h3>{summary.current.title}</h3><p>{uiText(summary.current.kind)} · {uiText(summary.label)}</p></div>{data.materials.some(m=>m.id===summary.current.material_id)&&<Button variant="secondary" onClick={()=>onPreview(data.materials.find(m=>m.id===summary.current.material_id))}>{uiText('Teacher preview')}</Button>}</div>}
-    {learner.adventure.stages.map((stage,index)=><details className="mission-level-record" key={stage.id} open={stage.id===summary.stage?.id}><summary><strong>{uiText('Level {0}: {1}',[index+1,stage.title])}</strong><span>{stage.completed}/{stage.total} · {uiText(stage.status==='not-assigned'?'Earlier mission · not completed':stage.status==='completed'?'Completed':stage.status==='locked'?'Locked':'Current level')}{stage.difficulty?` · ${uiText(stage.difficulty)}`:''}</span></summary><ol>{stage.steps.map(step=><li key={step.id}><span>{step.title}<small>{uiText(step.kind)}{step.mode?` · ${step.mode}`:''}</small></span><span className={`mission-status ${step.status}`}>{uiText(({completed:'Completed',locked:'Locked',current:'Next task',needs_review:'Reading needs another try',pending_online_scoring:'Awaiting online scoring','not-assigned':'Not assigned'})[step.status]||step.status)}</span>{step.kind==='story'&&(step.teacher_approved||step.reading_checked>0)&&<small>{step.teacher_approved?uiText('Teacher-approved reading'):uiText('{0}/{1} English reading parts recognized',[step.reading_checked||0,step.reading_total])}</small>}</li>)}</ol></details>)}
+    {learner.adventure.stages.map((stage, index) => (
+      <details className="mission-level-record" key={stage.id} open={stage.id === summary.stage?.id}>
+        <summary>
+          <strong>{uiText('Level {0}: {1}', [index + 1, stage.title])}</strong>
+          <span>{stage.completed}/{stage.total} · {uiText(stage.status === 'not-assigned' ? 'Earlier mission · not completed' : stage.status === 'completed' ? 'Completed' : stage.status === 'locked' ? 'Locked' : 'Current level')}{stage.difficulty ? ` · ${uiText(stage.difficulty)}` : ''}</span>
+        </summary>
+        <ol>
+          {stage.steps.map(step => (
+            <li key={step.id}>
+              <span>{step.title}<small>{uiText(step.kind)}{step.mode ? ` · ${step.mode}` : ''}</small></span>
+              <span className={`mission-status ${step.status}`}>{uiText(({completed:'Completed',locked:'Locked',current:'Next task',needs_review:'Reading needs another try',pending_online_scoring:'Awaiting online scoring','not-assigned':'Not assigned'})[step.status] || step.status)}</span>
+              {step.kind === 'quiz' && step.status !== 'pending_online_scoring' && step.score?.correct != null && step.score.total > 0 &&
+                <strong className="mission-level-score">{uiText('Quiz score')}: {step.score.correct}/{step.score.total}</strong>}
+              {step.kind === 'story' && (step.teacher_approved || step.reading_checked > 0) &&
+                <small>{step.teacher_approved ? uiText('Teacher-approved reading') : uiText('{0}/{1} English reading parts recognized', [step.reading_checked || 0, step.reading_total])}</small>}
+            </li>
+          ))}
+        </ol>
+      </details>
+    ))}
   </div>;
 }
 

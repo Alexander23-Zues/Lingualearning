@@ -27,6 +27,7 @@ const paths = {
   check: "M4 3h16v18H4z M8 12l3 3 6-7",
   folder: "M3 6h7l2 3h9v12H3z",
   download: "M12 3v12 M7 10l5 5 5-5 M4 17v4h16v-4",
+  upload: "M12 16V4 M7 9l5-5 5 5 M4 17v4h16v-4",
   settings:
     "M9 3h6l1 4 4 2v6l-4 2-1 4H9l-1-4-4-2V9l4-2z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
   spark: "m12 2 3 7 7 3-7 3-3 7-3-7-7-3 7-3z",

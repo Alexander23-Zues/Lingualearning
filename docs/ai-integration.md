@@ -610,3 +610,69 @@ the 112 Open Images focused cases, and 56 correct, 16 wrong and 55 retakes
 on the older 127 focused cases.
 
 On the separate 159-photo COCO regression set, the verifier update preserved 216 confirmed suggestions out of 228 and 64 of 159 selected targets. The local web build loads the updated verifier weights.
+
+### Focused camera and expanded DINOv2 vocabulary
+
+The browser runs the quantized Hugging Face DINOv2 ViT-S/14 encoder locally.
+The updated classifier head was fitted on 2,620 labeled crops drawn from Open
+Images, COCO and LVIS. The additional 546 crops are listed with a source image
+ID, bounding box and separate training or test split in
+`ml/data/object_recognition_open_images_v7.json`.
+
+Comparing classifier heads on the same 141 added Open Images test crops:
+
+| Classifier head | Correct | Wrong | Retake |
+| --- | ---: | ---: | ---: |
+| Previous | 43 | 18 | 80 |
+| Expanded | 98 | 0 | 43 |
+
+The flower subset improved from 2 to 12 correct out of 24. These are results on
+labeled crops. Performance varies on full scenes and live cameras. The
+scanner uses the tapped region, checks agreement between overlapping views
+when using the DINOv2 classifier, and asks for another image when no match is
+reliable. Finger taps can also request camera focus on devices that expose this
+capability. The photo stays in the browser. Optional public-reference comparison
+loads public thumbnails and compares them locally.
+
+### Everyday objects and printed references
+
+LinguaKids uses the same DINOv2 encoder with a second logistic regression
+classifier for 26 everyday object categories. The dataset combines LVIS and COCO
+box crops, Open Images V7 examples, and selected Wikimedia Commons photos of
+items such as walis tambo, dustpans, notebooks, glasses, and ink bottles. The
+1,287 training photos and the 542 evaluation photos have distinct source IDs.
+Source URLs, split, and Commons attribution are recorded in
+`ml/data/everyday_photo_samples.json`. Raw source photos remain outside the app.
+
+Both classifiers were evaluated on the same 542 labeled crops. Correct and
+retake counts refer to target objects. Wrong suggestions include false matches
+on out-of-scope objects.
+
+| Classifier | Correct | Wrong suggestions | Target objects withheld | Out-of-scope photos withheld |
+| --- | ---: | ---: | ---: | ---: |
+| Previous DINOv2 vocabulary | 28 | 45 | 204 | 265 |
+| Everyday vocabulary head | 141 | 12 | 121 | 268 |
+
+On the new head, walis tambo was correct on 3 of 3, dustpan on 2 of 3, ink
+bottle on 2 of 4, and calculator on 9 of 12. Notebook was correct on 1 of 8,
+drinking glass on 4 of 11, and map on 1 of 4. These small samples are
+cropped-photo checks. Live capture performance depends on framing, lighting,
+and what is in the background.
+
+Use the preparation and fitting commands below with the LVIS v1 validation
+archive, Open Images validation/test box CSVs and class descriptions, and the
+existing RGB-crop manifests. Training also requires NumPy, Pillow, scikit-learn,
+and ONNX Runtime.
+
+```powershell
+python -m ml.scripts.prepare_everyday_photo_data $dataset --lvis $lvisArchive --open-images $annotationDirectory --prior $wideSamples --prior $expansionSamples --prior $cocoSamples
+python -m ml.scripts.train_everyday_vocabulary $dataset --output apps/linguakids_web/src/everyday-object-model.json
+```
+
+In **Camera & photos → Labels & references**, OCR reads the printed brand,
+book title, poster title, or caption. The pupil can check and edit the text
+before looking it up. The AlcoPlus and Green Cross entries display a specific
+alcohol type when the corresponding wording is readable. The periodic table
+lookup supports all 118 element names, symbols, and atomic numbers. The people
+lookup uses captions or typed names and includes an offline bilingual starter
+catalog plus the existing text-only Wikidata lookup for other names.

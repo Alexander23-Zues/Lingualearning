@@ -1614,7 +1614,7 @@ dialog::backdrop {
 }
 .answer-options {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 15px;
 }
 .answer-options button {
@@ -1623,12 +1623,14 @@ dialog::backdrop {
   border-radius: 14px;
   padding: 20px;
   text-align: left;
+  min-width: 0;
+  min-height: 48px;
   display: flex;
   align-items: center;
   gap: 14px;
   font-size: 1rem;
 }
-.answer-options button > span {
+.answer-options button > .answer-letter {
   background: #e9e0f6;
   color: var(--purple);
   width: 36px;
@@ -1639,6 +1641,13 @@ dialog::backdrop {
   justify-content: center;
   font-weight: 700;
   flex-shrink: 0;
+}
+.answer-options button > .answer-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
 }
 .answer-options button.selected {
   border-color: var(--purple);
@@ -2883,3 +2892,7 @@ html[data-reduced-motion="true"] * {
   border-radius: .5rem;
   background: #fffdf5;
 }
+
+.translator-camera-preview video { object-fit: fill; }
+.translator-object-image .translator-camera-selector:focus-visible { z-index: 1; }
+.translator-camera .translator-scan-actions .button { min-height: 44px; }

@@ -1,5 +1,8 @@
+import everyday from "./everyday-vocabulary.json";
+
 // Detector labels with learner-facing vocabulary in Filipino.
 export const objectVocabulary = {
+  ...Object.fromEntries(Object.entries(everyday).map(([label, [fil]]) => [label, fil])),
   person: "tao",
   bicycle: "bisikleta",
   car: "kotse",
@@ -87,6 +90,11 @@ export const objectVocabulary = {
   "pencil case": "lalagyan ng lapis",
   eraser: "pambura",
   ruler: "panukat",
+  sandal: "tsinelas",
+  bread: "tinapay",
+  lamp: "lampara",
+  pillow: "unan",
+  candle: "kandila",
   calculator: "kalkulador",
   clock: "orasan",
   vase: "plorera",
@@ -109,3 +117,7 @@ export const objectVocabulary = {
   watermelon: "pakwan",
   helmet: "helmet",
 };
+
+export function photoObjectName(item, language) {
+  return language === "en" && item.en === "walis tambo" ? "soft broom" : item[language];
+}

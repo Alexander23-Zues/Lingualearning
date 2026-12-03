@@ -68,13 +68,17 @@
   .pills button { min-height: 44px; white-space: normal; }
   .translator-bottom, .translator-languages, .recording-controls { flex-wrap: wrap; gap: 12px; }
   .translator-columns { grid-template-columns: minmax(0, 1fr); }
-  .translator-columns textarea { min-height: 150px; }
+  .translator-columns textarea { min-height: 128px; font-size: max(16px, 1rem); }
   .translator-bottom .actions { margin-left: 0; }
   dialog, dialog.wide { width: calc(100% - 24px); max-width: 680px; max-height: calc(100dvh - 24px); padding: 20px 16px; margin: auto; overflow: auto; border-radius: 20px; }
-  .modal-head { position: sticky; top: -20px; z-index: 2; background: white; padding: 12px 0; gap: 12px; }
+  .modal-head { position: sticky; top: -20px; z-index: 2; background: white; padding: 10px 0; gap: 12px; border-bottom:1px solid #e1eae7; }
   .modal-head h2 { font-size: 1.35rem; }
   .modal-head .icon-button { flex-shrink: 0; min-width: 44px; min-height: 44px; }
   .modal-actions { flex-wrap: wrap; gap: 10px; }
+  :is(.workspace-main, dialog) :is(input:not([type="checkbox"],[type="radio"]), select, textarea) {
+    font-size:max(16px,1rem);
+  }
+  :is(.workspace-main, dialog) :is(.button,.icon-button) { min-height:44px; }
   .form-grid { grid-template-columns: minmax(0, 1fr); }
 }
 

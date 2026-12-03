@@ -19,6 +19,28 @@ export function mergeRecordedAttempts(...groups) {
   return [...values.values()];
 }
 
+export function latestMissionQuiz(learner, attempts) {
+  const quizzes = new Map();
+  for (const stage of learner?.adventure?.stages || []) {
+    if (stage.status === 'not-assigned') continue;
+    for (const step of stage.steps) {
+      if (step.kind === 'quiz') quizzes.set(step.id, { stage, step });
+    }
+  }
+  let latest = null;
+  for (const attempt of attempts) {
+    if (attempt.activity_kind !== 'quiz' || quizPercent(attempt) === null) continue;
+    const mission = quizzes.get(attempt.step_id || attempt.adventure_step_id);
+    if (!mission || (attempt.stage_id && attempt.stage_id !== mission.stage.id) ||
+        attempt.material_id !== mission.step.material_id ||
+        Number(attempt.material_version) !== Number(mission.step.material_version)) continue;
+    if (!latest || Date.parse(attempt.completed_at) >= Date.parse(latest.attempt.completed_at)) {
+      latest = { stage: mission.stage, attempt };
+    }
+  }
+  return latest;
+}
+
 export function quizDevelopment(attempts = []) {
   const groups = new Map();
   const seen = new Set();

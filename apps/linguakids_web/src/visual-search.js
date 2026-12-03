@@ -2,7 +2,7 @@ import {env, InferenceSession, Tensor} from "onnxruntime-web/wasm";
 import ortModule from "../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs?url";
 import ortWasm from "../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm?url";
 import {objectVocabulary} from "./object-vocabulary";
-import {chooseForegroundLabel, chooseVisualMatch, foregroundCandidate, MIN_REFERENCE_SIMILARITY} from "./visual-search-policy";
+import {chooseEverydayMatch, chooseFocusedMatch, chooseForegroundLabel, chooseVisualMatch, foregroundCandidate, MIN_REFERENCE_SIMILARITY} from "./visual-search-policy";
 
 const BASE = "/assets/object-detector/dinov2-small/";
 const SIZE = 224;
@@ -18,6 +18,8 @@ const COMMONS_CATEGORIES = {
   pineapple: "Pineapples", watermelon: "Watermelons", bottle: "Bottles",
   umbrella: "Umbrellas", "soap dispenser": "Soap dispensers", "cell phone": "Mobile phones",
   pen: "Ballpoint pens", pencil: "Pencils", ruler: "Rulers",
+  "walis tambo": "Walis Tambô (reed broom)", dustpan: "Dustpans",
+  "drinking glass": "Drinking glasses", "computer monitor": "Computer monitors",
 };
 let model;
 const referenceCache = new Map();
@@ -186,13 +188,59 @@ function referencesFor(session, label, classifier) {
   return referenceCache.get(label);
 }
 
+const loadEverydayClassifier = () => import("./everyday-object-model.json").then(module => module.default);
+
+function everydayMatch(first, alternate, classifier, detected) {
+  const match = chooseEverydayMatch(rank(first.features, classifier),
+    alternate ? rank(alternate.features, classifier) : null, classifier, detected);
+  return match && Object.hasOwn(objectVocabulary, match.label) ? match : null;
+}
+
+async function confirmEverydayDetail(session, photo, target, ranked, classifier, detected) {
+  const point = target ?? {x: 50, y: 50};
+  const views = target ? [[.82, .92]] : [[.92, .96], [.82, .92]];
+  for (const crop of views) {
+    const alternate = await embed(session, photo, point, crop);
+    const match = alternate && chooseEverydayMatch(ranked, rank(alternate.features, classifier), classifier, detected);
+    if (match) return match;
+  }
+  return null;
+}
+
+export async function refinePhotoObject(photo, target, detected) {
+  const [session] = await getModel();
+  const first = await embed(session, photo, target, target ? [.68, .76] : undefined);
+  if (!first) return null;
+  const classifier = await loadEverydayClassifier();
+  const ranked = rank(first.features, classifier);
+  const candidate = chooseVisualMatch(ranked, new Map(), classifier);
+  if (!candidate || candidate.label === detected || !Object.hasOwn(objectVocabulary, candidate.label)) return null;
+  const match = await confirmEverydayDetail(session, photo, target, ranked, classifier, detected);
+  return match ? {en: match.label, fil: objectVocabulary[match.label], score: match.score, box: first.box} : null;
+}
+
 export async function searchPhotoObjects(photo, target, {online = true} = {}) {
   const [session, classifier] = await getModel();
   const foreground = target ? await findThinForeground(session, photo, target, classifier) : null;
-  const captured = foreground ?? await embed(session, photo, target);
+  const captured = foreground ?? await embed(session, photo, target, target ? [.68, .76] : undefined);
   if (!captured) return null;
   const {features, box} = captured;
   const ranked = foreground ? [foreground.match] : rank(features, classifier);
+  const wide = target && !foreground ? await embed(session, photo, target, [.82, .92]) : null;
+  const focused = wide ? chooseFocusedMatch(ranked, rank(wide.features, classifier), classifier) : null;
+  const previous = target ? focused : chooseVisualMatch(ranked, new Map(), classifier);
+  const everydayClassifier = !foreground && (!target || wide) ? await loadEverydayClassifier().catch(() => null) : null;
+  let everyday = everydayClassifier && everydayMatch(captured, wide, everydayClassifier, target ? previous?.label : undefined);
+  if (!target && everyday && previous && everyday.label !== previous.label) {
+    everyday = await confirmEverydayDetail(session, photo, null, rank(features, everydayClassifier), everydayClassifier, previous.label)
+      .catch(() => null);
+  }
+  if (everyday) {
+    const vectors = online && navigator.onLine !== false ? await referencesFor(session, everyday.label, everydayClassifier) : [];
+    return {en: everyday.label, fil: objectVocabulary[everyday.label], score: everyday.score, box,
+      referenceSource: vectors.some(vector => dot(features, vector) >= MIN_REFERENCE_SIMILARITY) ? "wikimedia" : undefined};
+  }
+  if (target && !foreground && !focused) return null;
   const references = new Map();
   if (online && navigator.onLine !== false && ranked[0]?.label !== "other") {
     await Promise.all(ranked.slice(0, 2).filter(item => item.score >= .18 && Object.hasOwn(objectVocabulary, item.label))
@@ -203,7 +251,8 @@ export async function searchPhotoObjects(photo, target, {online = true} = {}) {
   }
   const match = foreground
     ? {...foreground.match, online: references.get(foreground.match.label) >= MIN_REFERENCE_SIMILARITY}
-    : chooseVisualMatch(ranked, references, classifier);
+    : focused ? {...focused, online: references.get(focused.label) >= MIN_REFERENCE_SIMILARITY}
+      : chooseVisualMatch(ranked, references, classifier);
   return match && Object.hasOwn(objectVocabulary, match.label)
     ? {en: match.label, fil: objectVocabulary[match.label], score: match.score, box,
       referenceSource: match.online ? "wikimedia" : undefined}

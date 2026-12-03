@@ -3,17 +3,19 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {useNavigate,useSearchParams} from 'react-router-dom';
 import {useApp} from '../context';
 import {Translator} from '../tools';
-import {DailyTranslationMedals,useDailyPractice} from '../translation-practice';
+import {DailyTranslationMedals,TranslationPractice,useDailyPractice} from '../translation-practice';
+import {StudentPhotoTool} from '../object-translator';
 import {AdventureMap} from './AdventureMap';
 import {Button,Loading,Notice,Modal} from '../ui';
 import {MissionCelebration} from './StudentRewards';
-import {FamilyProgress} from './FamilyProgress';
 import {MissionWorkspace} from './MissionWorkspace';
 import {errorText} from '../domain';
 import {uiText} from '../i18n';
 import {stopSpeech} from '../speech';
 import {AdventureTutorial} from './AdventureTutorial';
 import {DailyPracticeReminder,showActivitySuccess} from './student-alerts';
+import {FamilyProgress} from './FamilyProgress';
+import {DictionaryLookup} from '../dictionary-lookup';
 
 export function StudentAdventure({Reader}){
   const {child}=useApp();
@@ -25,8 +27,7 @@ function AdventureContent({Reader}){
   const navigate=useNavigate();
   const [params,setParams]=useSearchParams();
   const [state,setState]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(false);
-  const [translationText,setTranslationText]=useState(null);
-  const [practiceOnOpen,setPracticeOnOpen]=useState(false);
+  const [tool,setTool]=useState(null);
   const [showTutorial,setShowTutorial]=useState(false);
   const [selected,setSelected]=useState(null),[round,setRound]=useState(0);
   const [earned,setEarned]=useState([]),seenAwards=useRef(null),scope=useRef(child?.token),request=useRef(0);
@@ -64,7 +65,7 @@ function AdventureContent({Reader}){
   },[repository,child?.token,child?.family]);
   useEffect(()=>{
     scope.current=child?.token;
-    setState(null);setSelected(null);setShowTutorial(false);setEarned([]);setRewardResult(null);seenAwards.current=null;
+    setState(null);setSelected(null);setShowTutorial(false);setTool(null);setEarned([]);setRewardResult(null);seenAwards.current=null;
     if(!child||!locked){
       // Student state can clear before HashRouter finishes the logout navigation.
       if (/^#\/student\/?(?:\?|$)/i.test(window.location.hash)) {
@@ -145,12 +146,12 @@ function AdventureContent({Reader}){
   }
   const leaveLearning=()=>{
     stopSpeech();
-    if (child?.family) {
+    if(child?.family){
       navigate('/login?mode=family',{replace:true});
       endFamilyLearning();
-    } else navigate('/adult-unlock');
+    }else navigate('/adult-unlock');
   };
-  if(!child||!state)return <main className="startup-error"><Loading text="Opening your adventure…"/>{error&&<><Notice error>{error}</Notice><Button onClick={load} disabled={loading}>Try again</Button></>}<Button variant="secondary" onClick={leaveLearning}>{child?.family ? uiText('Log out') : '← Back to teacher'}</Button></main>;
+  if(!child||!state)return <main className="startup-error"><Loading text="Opening your adventure…"/>{error&&<><Notice error>{error}</Notice><Button onClick={load} disabled={loading}>Try again</Button></>}<Button variant="secondary" onClick={leaveLearning}>{child?.family ? language==="en" ? "Log out" : "Mag-log out" : "← Back to teacher"}</Button></main>;
   const pending=state.adventure.stages.some(s=>s.steps.some(step=>step.status==='pending_online_scoring'));
   const connection=pending?'awaiting-scoring':repository.collection?'offline-collection':online?'online':'offline';
   const mission=selected&&state.adventure.stages.find(stage=>stage.id===selected.missionId);
@@ -173,33 +174,48 @@ function AdventureContent({Reader}){
   }
   function clearCelebration(){setEarned([]);setRewardResult(null);}
   function returnToMap(){clearCelebration();closeReader();}
+  function openTranslator(text=''){setTool({kind:'text',text});}
+  function openPractice(){setTool({kind:'practice'});}
+  function openDictionary(){setTool({kind:'dictionary'});}
+  function closeTool(){
+    stopSpeech();setTool(null);
+    if(tool?.kind==='practice')void refreshDaily();
+  }
+  const toolTitle={
+    text:language==='en'?'Translator':'Tagasalin',
+    photo:language==='en'?'Camera & photos':'Camera at larawan',
+    practice:language==='en'?'Practice translating':'Magsanay magsalin',
+    dictionary:language==='en'?'English–Filipino dictionary':'Diksiyonaryong Ingles–Filipino',
+  };
   return <>
     <DailyPracticeReminder learnerId={child.child.id} progress={dailyProgress}
-      enabled={locked&&!mission&&!showTutorial&&!showCelebration&&translationText===null}
-      language={language} reducedMotion={reducedMotion} onStart={()=>{setPracticeOnOpen(true);setTranslationText('');}}/>
-    {translationText!==null&&<Modal title={language==='en'?'Translator':'Tagasalin'} onClose={()=>{
-      stopSpeech();setTranslationText(null);setPracticeOnOpen(false);void refreshDaily();
-    }} wide>
-      <Translator student initialText={translationText} initialPractice={practiceOnOpen}/>
+      enabled={locked&&!mission&&!showTutorial&&!showCelebration&&!tool}
+      language={language} reducedMotion={reducedMotion} onStart={openPractice}/>
+    {tool&&<Modal key={tool.kind} title={toolTitle[tool.kind]} onClose={closeTool} wide>
+      {tool.kind==='text'&&<Translator student initialText={tool.text}/>}
+      {tool.kind==='photo'&&<StudentPhotoTool language={language} grade={child.child.grade_level}/>}
+      {tool.kind==='practice'&&<TranslationPractice repository={repository} token={child.token} language={language} onBack={closeTool}/>}
+      {tool.kind==='dictionary'&&<DictionaryLookup student/>}
     </Modal>}
-    {!mission&&!showTutorial&&<AdventureMap onTranslate={()=>setTranslationText('')} student={child.child} adventure={state.adventure} stars={state.stars||0} rewards={state.rewards} connection={connection}
-      reducedMotion={reducedMotion} translationMedals={<DailyTranslationMedals progress={dailyProgress} language={language}/>}
-      onStart={start} openActiveStep onTeacher={leaveLearning} family={child.family}
-      familyProgress={child.family ? <FamilyProgress adventure={state.adventure} daily={dailyProgress}/> : undefined} onTutorial={()=>{setError('');setShowTutorial(true);}} onRefresh={load} busy={loading} error={error}
+    {!mission&&!showTutorial&&<AdventureMap onTranslate={()=>openTranslator()} onPhoto={()=>setTool({kind:'photo'})} onPractice={openPractice} onDictionary={openDictionary}
+      student={child.child} adventure={state.adventure} stars={state.stars||0} rewards={state.rewards} connection={connection}
+      reducedMotion={reducedMotion} familyProgress={child.family ? <FamilyProgress adventure={state.adventure} daily={dailyProgress}/> : undefined}
+      translationMedals={<DailyTranslationMedals progress={dailyProgress} language={language}/>}
+      onStart={start} openActiveStep family={child.family} onTeacher={leaveLearning} onTutorial={()=>{setError('');setShowTutorial(true);}} onRefresh={load} busy={loading} error={error}
       onReplay={(step,stage)=>{if(step.status==='completed')openStep(step,stage,true);}}/>}
-    {showTutorial&&<AdventureTutorial family={child.family} student={child.child} stars={state.stars||0} connection={connection}
-      onTranslate={()=>setTranslationText('')} onComplete={finishTutorial} onClose={()=>setShowTutorial(false)}/>}
-    {selected&&mission&&<MissionWorkspace family={child.family} onTranslate={()=>setTranslationText('')} student={child.child} mission={mission}
+    {showTutorial&&<AdventureTutorial student={child.child} stars={state.stars||0} connection={connection} family={child.family}
+      onTranslate={()=>openTranslator()} onComplete={finishTutorial} onClose={()=>setShowTutorial(false)}/>}
+    {selected&&mission&&<MissionWorkspace family={child.family} onTranslate={()=>openTranslator()} onDictionary={openDictionary} student={child.child} mission={mission}
       missionNumber={state.adventure.stages.indexOf(mission)+(state.adventure.tutorial_status?2:1)}
       step={selected.step} stars={state.stars||0} connection={connection} replay={selected.replay} pairs={lessonWords} onBack={returnToMap}>
         {error&&<Notice error>{error}</Notice>}
         <Reader key={`${selected.step.id}:${round}:${selected.replay}`} material={selected.material} student guidedStep={selected.step}
-          guidedMission={mission} distinctGameRounds={state.distinct_game_rounds === true}
+          guidedMission={mission} homeLearning={child.family} distinctGameRounds={state.distinct_game_rounds === true}
           lessonWords={lessonWords} embedded replay={selected.replay}
           onNext={nextInMission?()=>selected.replay?openStep(nextInMission,mission,true):start(nextInMission):undefined}
           storyMaterials={state.materials}
           initialLanguage="en" initialGameMode={selected.step.mode||'matching'} onComplete={selected.replay?undefined:finish}
-          onTranslateQuestion={setTranslationText}
+          onTranslateQuestion={openTranslator}
           onRetry={()=>setRound(value=>value+1)} onClose={closeReader}/>
       </MissionWorkspace>}
     {showCelebration&&<Modal title={language==='en'?'Congratulations!':'Binabati ka namin!'} onClose={returnToMap}>

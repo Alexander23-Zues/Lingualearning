@@ -50,3 +50,9 @@ apps/linguakids_web/public/config.json
 **/collection.json
 **/Private*login*
 .railway/.cac-migration.json
+
+# Playwright reports and browser traces.
+apps/linguakids_web/playwright-report/
+apps/linguakids_web/test-results/
+.playwright-mcp/
+apps/linguakids_web/.playwright-build/

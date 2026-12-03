@@ -19,7 +19,7 @@ beforeEach(()=>{
   HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};
   HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};
 });
-async function mount(route='students',status='current',wordReport=null){
+async function mount(route='students',status='current'){
   const repository=createPreviewRepository();await repository.enterPreview('educator');
   const base=await repository.snapshot();let record=learner(status);
   repository.snapshot=vi.fn(async()=>({...base,children:[child],materials:[quiz],attempts:history,records:[]}));
@@ -27,8 +27,6 @@ async function mount(route='students',status='current',wordReport=null){
   repository.rpc=vi.fn(async(name,args)=>{
     if(name==='educator_adventure_progress')return [structuredClone(record)];
     if(name==='educator_adventure')return {revision:1,stages:record.adventure.stages};
-    if(name==='educator_reading_words'&&wordReport)return wordReport.read(args);
-    if(name==='review_reading_word'&&wordReport)return wordReport.review(args);
     return original(name,args);
   });
   window.history.replaceState(null,'',`/#/workspace/${route}`);
@@ -38,6 +36,28 @@ async function mount(route='students',status='current',wordReport=null){
 }
 
 describe('teacher progress integrity',()=>{
+  it('shows mission work and the latest graded mission quiz together with a direct student record link', async () => {
+    const {change} = await mount('home');
+    const record = learner();
+    record.quiz_attempts = [
+      ...history.map(result => ({...result, step_id: 'test-quiz:1:read', stage_id: 'stage-1'})),
+      {...attempt('another-mission', 5, '2026-11-23'), step_id: 'different-step'},
+      {...attempt('queued-quiz', null, '2026-11-24'), step_id: 'test-quiz:1:read', assessment_type: 'pending_online_scoring'},
+      {...attempt('zero', 0, '2026-11-25'), step_id: 'test-quiz:1:read', stage_id: 'stage-1', quiz_application_revision: 1},
+      {...attempt('different-version', 5, '2026-11-26', 2), step_id: 'test-quiz:1:read'},
+    ];
+    change(record);
+    const results = screen.getByRole('region', {name: 'Mission results'});
+    await within(results).findByText('1 of 2 tasks done');
+    fireEvent.click(screen.getByRole('button', {name: 'Refresh mission progress'}));
+    await within(results).findByText('0/5');
+    expect(within(results).getByText('First mission · v1.1')).toBeTruthy();
+    expect(within(results).getByText('1 of 2 tasks done')).toBeTruthy();
+    expect(within(results).getByText('Needs another try')).toBeTruthy();
+    fireEvent.click(within(results).getByRole('link', {name: /Mia Test/}));
+    await screen.findByRole('dialog', {name: /Mia Test/});
+    expect(screen.getByRole('link', {name: 'Open learner gradebook'})).toBeTruthy();
+  });
   it('keeps latest, best, first, true zero and quiz versions separate',()=>{
     const values=[...history,attempt('zero',0,'2026-11-23'),attempt('new-version',5,'2026-11-24',2),{...attempt('pending',null,'2026-11-25'),assessment_type:'pending_online_scoring'}];
     const rows=quizDevelopment(values);
@@ -113,11 +133,10 @@ describe('teacher progress integrity',()=>{
     expect(within(dialog).getAllByRole('cell',{name:'5/5 (100%)'})).toHaveLength(1);
     expect(within(dialog).getAllByRole('row')).toHaveLength(7);
   });
-  it('keeps old reading-review links usable without exposing an approval workflow',async()=>{
-    const read=vi.fn(()=>({total:0,rows:[]}));
-    const {repository}=await mount('journey?view=review','needs_review',{read});
-    expect(await screen.findByRole('region',{name:'Words to practice'})).toBeTruthy();
-    expect(read).toHaveBeenCalled();
+  it('takes legacy reading review links to student progress',async()=>{
+    const {repository}=await mount('journey?view=review','needs_review');
+    expect(await screen.findByRole('heading',{name:'Student adventure progress'})).toBeTruthy();
+    expect(repository.rpc.mock.calls.map(([name])=>name)).not.toContain('educator_reading_words');
     expect(screen.queryByRole('button',{name:/Reading reviews|Approve observed reading/i})).toBeNull();
     expect(repository.rpc.mock.calls.map(([name])=>name)).not.toContain('educator_reading_review');
     expect(repository.rpc.mock.calls.map(([name])=>name)).not.toContain('approve_adventure_reading');
@@ -133,6 +152,7 @@ describe('teacher progress integrity',()=>{
   });
   it('opens the student subset from the dashboard mission-status link',async()=>{
     await mount('home');
+    fireEvent.click(screen.getByRole('button',{name:'Class analytics',exact:true}));
     const analytics=await screen.findByRole('region',{name:'Class learning analytics'});
     fireEvent.click(within(analytics).getByRole('link',{name:/Needs attention/}));
     await screen.findByRole('heading',{name:'Students & missions'});
@@ -145,7 +165,7 @@ describe('teacher progress integrity',()=>{
     fireEvent.change(screen.getByLabelText('Class grade'),{target:{value:'3'}});
     expect(screen.getByRole('link',{name:'Students & missions'}).getAttribute('href')).toBe('#/workspace/students?grade=3');
     expect(screen.getByRole('link',{name:'Arrange grade missions'}).getAttribute('href')).toBe('#/workspace/journey?view=levels&grade=3');
-    expect(screen.getByRole('link',{name:'Reports & gradebook'}).getAttribute('href')).toBe('#/workspace/reports?grade=3');
+    expect(within(screen.getByRole('region',{name:'Mission results'})).getByRole('link',{name:'View gradebook'}).getAttribute('href')).toBe('#/workspace/reports?grade=3');
   });
   it('saves a complete mission without forcing optional library materials into it',async()=>{
     const repository=createPreviewRepository();await repository.enterPreview('educator');
@@ -174,34 +194,10 @@ describe('teacher progress integrity',()=>{
     const saved=repository.rpc.mock.calls.find(([name])=>name==='save_adventure')[1].p_stages;
     expect(saved[0].steps.map(step=>step.material_id)).toEqual(['lesson','game','story','quiz']);
   });
-  it('shows word counts and names without requiring teacher review',async()=>{
-    let confirmed=false;
-    const wordReport={read:({p_confirmed_only})=>p_confirmed_only&&!confirmed?{total:0,rows:[]}:{total:1,rows:[{
-      word:'through',tested:4,affected:1,percentage:25,
-      students:[{id:child.id,nickname:child.nickname,confirmed,revision:1}],
-    }]},review:()=>{confirmed=true;}};
-    const {repository}=await mount('home','current',wordReport);
-    fireEvent.click(screen.getByRole('link',{name:'Words to practice'}));
-    const report=await screen.findByRole('region',{name:'Words to practice'});
-    expect(await within(report).findByText('25%')).toBeTruthy();
-    expect(within(report).getByText('1 of 4 students flagged for practice')).toBeTruthy();
-    fireEvent.click(within(report).getByText('Student names (1)'));
-    expect(within(report).getByRole('link',{name:child.nickname}).getAttribute('href')).toContain('student='+child.id);
-    expect(repository.rpc.mock.calls.some(([name])=>name==='review_reading_word')).toBe(false);
-  });
-  it('prefills an editable practice plan for the active grade without putting learner names in it',async()=>{
-    const {repository}=await mount('journey?view=words','current',{read:()=>({total:1,rows:[{
-      word:'through',tested:4,affected:1,percentage:25,
-      students:[{id:child.id,nickname:child.nickname,confirmed:true,revision:1}],
-    }]})});
-    fireEvent.click(await screen.findByRole('button',{name:'Draft a five-minute practice plan'}));
-    const dialog=screen.getByRole('dialog',{name:'Create plan'});
-    expect(within(dialog).getByLabelText('Grade').value).toBe('1');
-    expect(within(dialog).getByLabelText('Details').value).toContain('Find “through” in the story');
-    expect(within(dialog).getByLabelText('Details').value).not.toContain(child.nickname);
-    fireEvent.submit(within(dialog).getByLabelText('Title').closest('form'));
-    await screen.findByText('Practice plan saved.');
-    expect(repository.rpc.mock.calls.find(([name])=>name==='save_workspace_record')[1].p_data)
-      .toMatchObject({kind:'plan',status:'draft',data:{grade_level:1}});
+  it('opens old recordings links on the learner’s mission record',async()=>{
+    await mount(`students?student=${child.id}&tab=recordings`);
+    const dialog=await screen.findByRole('dialog');
+    expect(within(dialog).queryByRole('button',{name:'Recordings'})).toBeNull();
+    expect(within(dialog).getByRole('button',{name:'Results & learning development'})).toBeTruthy();
   });
 });

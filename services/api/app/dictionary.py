@@ -15,9 +15,19 @@ class DefinitionText(HTMLParser):
     def __init__(self):
         super().__init__()
         self.parts = []
+        self.hidden = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ('style', 'script'):
+            self.hidden = tag
+
+    def handle_endtag(self, tag):
+        if tag == self.hidden:
+            self.hidden = None
 
     def handle_data(self, data):
-        self.parts.append(data)
+        if self.hidden is None:
+            self.parts.append(data)
 
 
 def plain_text(html):

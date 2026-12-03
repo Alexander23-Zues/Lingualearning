@@ -7,15 +7,15 @@ export function OnlineBackupTransfer(){
  const [file,setFile]=useState(null),[result,setResult]=useState(null),[archives,setArchives]=useState(null);
  if(repository.collection||repository.preview||user.role!=='educator')return null;
  async function load(){setArchives(await repository.api('/v1/offline/archives'));}
- return <details className="backup-transfer"><summary>{uiText('Transfer offline data & audio backups')}</summary>
+ return <details className="backup-transfer"><summary>{uiText('Transfer offline progress')}</summary>
  <p>{uiText('Export a ZIP from the offline application, then upload it here using the same educator account. Keep the original ZIP and a USB copy.')}</p>
- <p>{uiText('Original audio, drafts, notes and answers are saved privately. Compatible activity results are checked again before they appear in the gradebook. Changed activities, classroom plans, new local materials and existing profile edits require teacher review from the backup.')}</p>
+ <p>{uiText('Backups are saved privately. Compatible activity results are checked before they appear in the gradebook. The transfer summary shows items that need review.')}</p>
  <form className="form-stack" onSubmit={e=>{e.preventDefault();action.run(async()=>{setResult(null);const body=new FormData();body.append('file',file);setResult(await repository.api('/v1/offline/import',body));await refresh();await load();});}}>
  <Field label="Offline collection ZIP"><input aria-label={uiText('Offline collection ZIP')} type="file" accept=".zip,application/zip" required onChange={e=>{setFile(e.target.files[0]||null);setResult(null);}}/></Field>
  <Button type="submit" disabled={!file||action.busy}>{uiText(action.busy?'Saving and checking backup…':'Save backup & transfer results')}</Button>
  </form>
  {action.error&&<Notice error>{action.error}</Notice>}
- {result&&<Notice><strong>{uiText('Private backup saved.')}</strong><p>{uiText('New students: {0} · New activity results: {1} · Audio recordings retained: {2}',[result.students_added_this_transfer||0,result.activities_added_this_transfer||0,result.recordings_preserved||0])}</p>
+ {result&&<Notice><strong>{uiText('Private backup saved.')}</strong><p>{uiText('New students: {0} · New activity results: {1}',[result.students_added_this_transfer||0,result.activities_added_this_transfer||0])}</p>
  <p>{uiText('Items needing review: {0} · Existing profile edits in the archive: {1}',[result.items_needing_review||0,result.existing_profile_edits_in_archive||0])}</p>
  <p>{uiText('Reading baselines transferred: {0}',[result.reading_baselines_transferred||0])}</p>
  {!!(result.translation_practice_days_transferred||result.translation_practice_starts_transferred)&&

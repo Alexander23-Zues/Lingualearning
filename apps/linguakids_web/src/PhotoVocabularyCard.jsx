@@ -1,6 +1,8 @@
 import {useId} from "react";
 import {ListenButton} from "./listen-button";
 import vocabulary from "./photo-vocabulary.json";
+import everyday from "./everyday-vocabulary.json";
+import {photoObjectName} from "./object-vocabulary";
 
 const categoryNames = {
   animals: ["Animals", "Mga hayop"],
@@ -15,6 +17,9 @@ const categoryNames = {
 
 const cardsByName = new Map(Object.entries(vocabulary).flatMap(([category, cards]) =>
   Object.entries(cards).map(([name, contents]) => [name, {category, contents}])));
+for (const [name, [, category, ...contents]] of Object.entries(everyday)) {
+  cardsByName.set(name, {category, contents});
+}
 
 export function PhotoVocabularyCard({item, language, target, grade, disabled}) {
   const titleId = useId();
@@ -39,12 +44,13 @@ export function PhotoVocabularyCard({item, language, target, grade, disabled}) {
     <div className="photo-vocabulary-words">
       {languages.map(code => {
         const english = code === "en";
+        const name = photoObjectName(item, code);
         return <div key={code} className="photo-vocabulary-word" lang={code}>
           <small>{english ? "English" : "Filipino"}</small>
           <div className="photo-vocabulary-name">
-            <strong>{item[code]}</strong>
-            <ListenButton text={item[code]} language={code} reading disabled={disabled}
-              aria-label={say(`Listen to “${item[code]}”`, `Pakinggan ang “${item[code]}”`)}>{say("Listen", "Pakinggan")}</ListenButton>
+            <strong>{name}</strong>
+            <ListenButton text={name} language={code} reading disabled={disabled}
+              aria-label={say(`Listen to “${name}”`, `Pakinggan ang “${name}”`)}>{say("Listen", "Pakinggan")}</ListenButton>
           </div>
           <p>{english ? definitionEn : definitionFil}</p>
           <p className="photo-vocabulary-example">{examples[english ? 0 : 1]}</p>

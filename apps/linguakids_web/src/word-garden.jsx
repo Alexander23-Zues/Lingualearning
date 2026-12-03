@@ -21,11 +21,11 @@ export function shuffledLetters(word, random = Math.random) {
   return letters;
 }
 
-export function WordGarden({ pairs, answers, onSolve }) {
+export function WordGarden({ pairs, answers, onSolve, review = false }) {
   useUiLanguage();
   const [round, setRound] = useState(() => Math.max(0, pairs.findIndex(pair => answers[pair.en] !== pair.fil)));
   const pair = pairs[round];
-  return <WordRound key={round} pair={pair} round={round} pairs={pairs} answers={answers} onSolve={onSolve}
+  return <WordRound key={round} pair={pair} round={round} pairs={pairs} answers={answers} onSolve={onSolve} review={review}
     onNext={() => setRound(pairs.findIndex(item => answers[item.en] !== item.fil))} />;
 }
 
@@ -35,7 +35,7 @@ function gardenTiles(word) {
   if (extra) tiles.splice(Math.floor(Math.random()*(tiles.length+1)),0,extra);
   return tiles;
 }
-function WordRound({ pair, round, pairs, answers, onSolve, onNext }) {
+function WordRound({ pair, round, pairs, answers, onSolve, onNext, review }) {
   useUiLanguage();
   const gameRef = useRef(null);
   useEffect(() => {
@@ -78,17 +78,17 @@ function WordRound({ pair, round, pairs, answers, onSolve, onNext }) {
   }
   return <section ref={gameRef} className="word-garden" aria-label={uiText("Word Garden game")} tabIndex={0} onKeyDown={keyboard}>
     <header className="garden-heading">
-      <div><span className="eyebrow">{uiText("BUILD A LITTLE DISCOVERY")}</span><h2>{uiText("Word Garden ")}<span aria-hidden="true">🌱</span></h2></div>
+      <div>{!review && <span className="eyebrow">{uiText("BUILD A LITTLE DISCOVERY")}</span>}<h2>{uiText("Word Garden")}{!review && <span aria-hidden="true"> 🌱</span>}</h2></div>
       <span className="garden-counter">{found} / {pairs.length}{uiText(" found")}</span>
     </header>
     <progress aria-label={uiText("Words found")} max={pairs.length} value={found} />
     <div className="garden-layout">
       <div className="day-garden-clue">
-        <div className="mission-garden-picture">
+        {!review && <div className="mission-garden-picture">
           <img className="day-plant" src={missionArt('garden')} alt="" width={600} height={400}
             style={{transform:'scale('+(.9+.1*found/pairs.length)+')'}}/>
           <WordPicture word={pair.en}/>
-        </div>
+        </div>}
         <div className="mission-garden-word">
           <strong lang="fil">{pair.fil}</strong>
           <ListenButton text={pair.en} language="en">{uiText('Listen')}</ListenButton>
@@ -108,7 +108,7 @@ function WordRound({ pair, round, pairs, answers, onSolve, onNext }) {
               aria-label={uiText("Letter {0}, tile {1}", [letter, index + 1])} aria-pressed={selected.includes(index)}
               disabled={solved || selected.includes(index)} onClick={() => choose(index)}>{letter}</button>;
           })}
-          {letters.length <= 8 && <Icon name="spark" size={30} />}
+          {!review && letters.length <= 8 && <Icon name="spark" size={30} />}
         </div>
         <div className="garden-actions">
           {solved ? (found < pairs.length ? <Button className="garden-check" icon="arrow" onClick={onNext}>{uiText("Next word")}</Button> : <p className="garden-done">{uiText("Every word found! Finish below to save your activity.")}</p>) :
@@ -127,9 +127,9 @@ function WordRound({ pair, round, pairs, answers, onSolve, onNext }) {
 
       </div>
       <aside className="garden-found" aria-label={uiText("Word discoveries")}>
-        <h3>{uiText("Your discoveries")}</h3><p>{uiText("One word at a time. Watch your garden grow.")}</p>
+        <h3>{uiText(review ? "Word list" : "Your discoveries")}</h3>{!review && <p>{uiText("One word at a time. Watch your garden grow.")}</p>}
         <ol>{pairs.map((item, index) => <li key={index} aria-current={index === round ? 'step' : undefined}>
-          <span className="garden-seed" aria-hidden="true">{answers[item.en] === item.fil ? '🌿' : index + 1}</span>
+          <span className="garden-seed" aria-hidden="true">{answers[item.en] === item.fil ? (review ? '✓' : '🌿') : index + 1}</span>
           <span><strong>{answers[item.en] === item.fil ? item.en : uiText("{0} letters", [wordLetters(item.en).length])}</strong><small>{item.fil}</small></span>
           {answers[item.en] === item.fil && <span aria-label={uiText("Word found")}>✓</span>}
         </li>)}</ol>

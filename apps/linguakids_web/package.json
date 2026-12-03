@@ -8,7 +8,8 @@
     "build": "vite build && node scripts/build-offline.mjs",
     "build:preview": "vite build --mode preview && node scripts/build-offline.mjs",
     "preview": "vite preview --host 127.0.0.1 --port 3000 --strictPort",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@fontsource-variable/nunito": "5.3.0",
@@ -20,14 +21,19 @@
     "@tensorflow/tfjs-converter": "4.22.0",
     "@tensorflow/tfjs-core": "4.22.0",
     "@tensorflow/tfjs-layers": "4.22.0",
+    "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/fil": "1.0.0",
     "framer-motion": "14.14.0",
     "onnxruntime-web": "1.23.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-router-dom": "7.18.5",
-    "sweetalert2": "11.26.26"
+    "sweetalert2": "11.26.26",
+    "tesseract.js": "7.0.0",
+    "tesseract.js-core": "7.0.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.1",
     "@tailwindcss/vite": "4.3.5",
     "@testing-library/react": "16.3.3",
     "@types/react": "19.3.0",

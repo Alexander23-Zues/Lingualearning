@@ -5,8 +5,8 @@ const manifest = JSON.parse(await readFile("dist/.vite/manifest.json", "utf8"));
 const paths = new Set([
   "offline.html",
   "offline-library.json",
-  "manifest.webmanifest",
   "icons/linguakids-favicon-32.png",
+  "manifest.webmanifest",
   "icons/linguakids-192.png",
   "icons/linguakids-512.png",
   "icons/linguakids-maskable-512.png",

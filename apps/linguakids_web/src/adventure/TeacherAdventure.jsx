@@ -8,7 +8,6 @@ import {useTeacherProgress} from './TeacherProgressContext';
 import {ProgressLoadNotice} from './TeacherStudentProgress';
 import {TeacherMissionMonitor} from './TeacherMissionMonitor';
 import {TeacherClassRewards} from './TeacherRewards';
-import {TeacherReadingWords} from './TeacherReadingWords';
 import {availableMissionMaterials,incompleteMissionDetails,materialMissionSteps,refreshSequenceMaterials,sequenceNeedsLibraryUpdate} from './teacher-sequence';
 import './teacher-adventure.css';
 import {addMission,difficultyBands,normalizeMissionBands} from './mission-difficulty';
@@ -26,7 +25,7 @@ export function TeacherAdventure(){
   const request=useRef(0);
   const [newDifficulty,setNewDifficulty]=useState('beginner');
   const requestedView=params.get('view');
-  const view=requestedView==='review'?'words':['levels','progress','rewards','words'].includes(requestedView)?requestedView:'progress';
+  const view=['levels','progress','rewards'].includes(requestedView)?requestedView:'progress';
   async function load(){
     const current=++request.current;
     if(!grade)return;
@@ -65,10 +64,10 @@ export function TeacherAdventure(){
   const focusedMaterial=data.materials.find(material=>material.id===params.get('material')&&material.grade_level===Number(grade));
   const focusedStage=path?.stages.find(stage=>stage.steps.some(step=>step.material_id===focusedMaterial?.id));
   return <div className="teacher-adventure">
-    <div className="page-intro"><div><h2>{uiText('Missions')}</h2><p>{uiText('Arrange grade missions, monitor student progress, and find words to practice.')}</p></div></div>
+    <div className="page-intro"><div><h2>{uiText('Missions')}</h2><p>{uiText('Arrange grade missions and monitor student progress.')}</p></div></div>
     <Select label="Adventure grade" value={grade||''} disabled={action.busy||dirty||!grades.length} onChange={event=>{const next=new URLSearchParams(params);next.set('grade',event.target.value);next.delete('student');next.delete('material');setParams(next);}} values={grades.map(g=>[g,`Grade ${g}`])}/>
     {dirty&&<Notice>{uiText('Save or discard your mission edits before switching grades.')}</Notice>}
-    <div className="actions">{[['progress','Student progress'],['rewards','Achievements & rankings'],['words','Words to practice'],['levels','Arrange mission sequence']].map(([key,title])=><Button key={key} variant={view===key?'primary':'secondary'} onClick={()=>{const next=new URLSearchParams(params);next.set('view',key);setParams(next,{replace:true});}}>{uiText(title)}</Button>)}</div>
+    <div className="actions">{[['progress','Student progress'],['rewards','Achievements & rankings'],['levels','Arrange mission sequence']].map(([key,title])=><Button key={key} variant={view===key?'primary':'secondary'} onClick={()=>{const next=new URLSearchParams(params);next.set('view',key);setParams(next,{replace:true});}}>{uiText(title)}</Button>)}</div>
     <ProgressLoadNotice/>
     {loadError&&<Notice error>{loadError}</Notice>}
     {action.error&&<Notice error>{action.error}</Notice>}{saved&&<Notice>{saved}</Notice>}{loading&&<Loading/>}
@@ -140,7 +139,6 @@ export function TeacherAdventure(){
     </fieldset>}
     {view==='progress'&&<TeacherMissionMonitor grade={grade}/>}
     {view==='rewards'&&<TeacherClassRewards grade={grade}/>}
-    {view==='words'&&<TeacherReadingWords key={grade} grade={grade}/>}
   </div>;
 }
 

@@ -24,7 +24,7 @@
 :root:root .workspace[data-role="educator"] .sidebar {background:#111827;border:0;padding:24px 14px 16px;box-shadow:none}
 :root:root .workspace[data-role="educator"] .sidebar-brand {padding:0 10px}
 :root:root .workspace[data-role="educator"] .sidebar-brand .brand {font-size:1.5rem;color:#f8fafc;font-weight:750;letter-spacing:-.045em}
-:root:root .workspace[data-role="educator"] .sidebar-brand .brand-wordmark {filter: brightness(0) invert(1)}
+:root:root .workspace[data-role="educator"] .sidebar-brand .brand>span:last-child {color:#c7d2fe}
 :root:root .workspace[data-role="educator"] .brand-icon {color:#c7d2fe;background:#252e4a;border-radius:8px;box-shadow:none}
 :root:root .workspace[data-role="educator"] .sidebar .workspace-role {background:none;border:0;color:#94a3b8;padding:0;margin:8px 10px 24px;font-size:.875rem;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
 :root:root .workspace[data-role="educator"] .sidebar-search {background:#1c2535;border:1px solid #354052;border-radius:8px;margin:0 4px 22px;color:#94a3b8}

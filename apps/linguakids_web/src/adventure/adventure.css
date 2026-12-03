@@ -334,6 +334,50 @@
 .lk-adventure .quest-pagination button.is-current { color: #523818; background: #ffda78; border: 2px solid #ffe9a8; }
 .quest-pagination button small { position: absolute; bottom: 2px; right: 3px; color: #c4edaa; font-size: 11px; }
 .quest-pagination button.is-current small { color: #215b38; }
+.quest-learning-tools {
+  grid-column: 1 / -1;
+  justify-self: center;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  width: min(100%, 620px);
+  gap: 8px;
+}
+.lk-adventure .quest-learning-tool {
+  --tool-ink: #164f45;
+  --tool-border: #b0d3c3;
+  --tool-surface: #edf9f2;
+  --tool-icon: #cceee0;
+  display: flex;
+  min-width: 0;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--tool-border);
+  border-bottom-width: 2px;
+  border-radius: 11px;
+  background: var(--tool-surface);
+  color: var(--tool-ink);
+  font: 850 .83rem/1.2 var(--quest-body);
+}
+.lk-adventure .quest-practice-tool {
+  --tool-ink: #74490c;
+  --tool-border: #e7c784;
+  --tool-surface: #fff6de;
+  --tool-icon: #ffe6aa;
+}
+.lk-adventure .quest-dictionary-tool {
+  --tool-ink: #254582;
+  --tool-border: #b7cbe9;
+  --tool-surface: #eff5ff;
+  --tool-icon: #d9e8ff;
+}
+.quest-learning-tool .quest-glyph { width: 29px; height: 29px; border-radius: 8px; background: var(--tool-icon); }
+.quest-learning-tool .quest-glyph svg { width: 19px; height: 19px; }
+.quest-learning-tool > span:last-child { text-align: left; overflow-wrap: anywhere; }
+.quest-learning-tool:hover { filter: brightness(.97); }
 .lk-adventure .quest-guide-button {
   grid-area: guide;
   justify-self: end;
@@ -359,10 +403,11 @@
 
 /* The modal theme is scoped to the student screen, including its existing reader. */
 body:has(.lk-adventure) dialog { border: 2px solid #cfb079; border-radius: 22px; color: #354b3d; background: #fffdf4; font-family: 'Nunito Variable', 'Segoe UI', sans-serif; }
-body:has(.lk-adventure) dialog h2 { color: #476447; font-family: Baloo, 'Nunito Variable', sans-serif; font-size: 27px; line-height: 1.2; }
-body:has(.lk-adventure) dialog p, body:has(.lk-adventure) dialog label, body:has(.lk-adventure) dialog textarea, body:has(.lk-adventure) dialog select { font-size: 16px; line-height: 1.55; }
-body:has(.lk-adventure) dialog .button { min-height: 46px; font-family: 'Nunito Variable', sans-serif; font-size: 16px; font-weight: 800; }
-.quest-drawer { color: #355744; font: 650 16px/1.6 'Nunito Variable', 'Segoe UI', sans-serif; padding: 2px 4px 14px; }
+body:has(.lk-adventure) dialog h2 { color: #476447; font-family: Baloo, 'Nunito Variable', sans-serif; font-size: 1.625rem; line-height: 1.2; }
+body:has(.lk-adventure) dialog :is(p,label) { font-size: 1rem; line-height: 1.55; }
+body:has(.lk-adventure) dialog :is(textarea,select) { font-size: max(16px, 1rem); line-height: 1.55; }
+body:has(.lk-adventure) dialog .button { min-height: 46px; font-family: 'Nunito Variable', sans-serif; font-size: 1rem; font-weight: 800; }
+.quest-drawer { color: #355744; font: 650 1rem/1.6 'Nunito Variable', 'Segoe UI', sans-serif; padding: 2px 4px 14px; }
 .quest-kicker { display: block; color: #547147; font-size: 13px; line-height: 1.5; letter-spacing: .6px; font-weight: 900; }
 .quest-language-toggle { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .quest-language-toggle > button { min-height: 44px; border: 1px solid #91b99a; border-radius: 12px; padding: 8px 16px; background: #edf5df; color: #38644b; font: 800 15px/1.3 'Nunito Variable', sans-serif; cursor: pointer; }
@@ -422,6 +467,11 @@ body:has(.lk-adventure) .collection-banner:not(:has(a,button,[role="alert"])) { 
   .quest-footer { grid-template: 'pages pages' auto 'status guide' auto / minmax(0, 1fr) auto; gap: 4px; padding-inline: 8px; }
   .lk-adventure .quest-pagination { gap: 1px; }
   .lk-adventure .quest-pagination button { width: clamp(40px, 10.25vw, 44px); }
+  .quest-learning-tools { width: min(100%, 420px); gap: 4px; }
+  .lk-adventure .quest-learning-tool { flex-direction: column; font-size: .73rem; padding: 4px; gap: 2px; }
+  .quest-learning-tool > span:last-child { text-align: center; }
+  .quest-learning-tool .quest-glyph { width: 25px; height: 21px; border-radius: 6px; }
+  .quest-learning-tool .quest-glyph svg { width: 17px; height: 17px; }
   .quest-step-list li { flex-wrap: wrap; gap: 8px; padding: 12px; }
   .quest-step-list li > div { min-width: 155px; }
   .quest-step-list .quest-primary { margin-left: 41px; }
