@@ -222,7 +222,7 @@ export function Select({ label, values, ...props }) {
     </Field>
   );
 }
-export function Modal({ title, children, onClose, wide = false }) {
+export function Modal({ title, children, onClose, wide = false, className = "" }) {
   useUiLanguage();
   const ref = useRef();
   const titleId = useId();
@@ -235,7 +235,7 @@ export function Modal({ title, children, onClose, wide = false }) {
     <dialog
       ref={ref}
       aria-labelledby={titleId}
-      className={wide ? "wide" : ""}
+      className={[wide && "wide", className].filter(Boolean).join(" ")}
       onCancel={(e) => {
         e.preventDefault();
         onClose();

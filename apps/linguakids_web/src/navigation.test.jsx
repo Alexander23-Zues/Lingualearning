@@ -6,26 +6,24 @@ import { adminNav, educatorNav } from './domain';
 import App from './App';
 import { createPreviewRepository } from './preview';
 
-it('finds a page inside a closed group without making the menu a long list', () => {
+it('opens a page through its navigation group without a search field', () => {
   render(<MemoryRouter><WorkspaceNavigation items={educatorNav} role="educator" section="home" onNavigate={() => {}} /></MemoryRouter>);
   expect(screen.queryByRole('link', { name: 'Translator', exact: true })).toBe(null);
-  fireEvent.change(screen.getByRole('searchbox', { name: 'Find a page' }), { target: { value: 'translat' } });
+  expect(screen.queryByRole('searchbox', { name: 'Find a page' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Language tools' }));
   expect(screen.getByRole('link', { name: 'Translator', exact: true }).getAttribute('href')).toBe('/workspace/translator');
-  expect(screen.getByRole('status').textContent).toBe('1 page found');
-  fireEvent.click(screen.getByRole('button', { name: 'Clear page search' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Language tools' }));
   expect(screen.getByRole('link', { name: 'Overview', exact: true }).getAttribute('aria-current')).toBe('page');
   expect(screen.queryByRole('link', { name: 'Translator', exact: true })).toBe(null);
 });
-it('keeps classroom destinations visible while expanding secondary tools and handles an empty search', () => {
+it('keeps classroom destinations visible while expanding secondary tools', () => {
   render(<MemoryRouter><WorkspaceNavigation items={educatorNav} role="educator" section="home" onNavigate={() => {}} /></MemoryRouter>);
   fireEvent.click(screen.getByRole('button', { name: 'Teaching library', exact: true }));
   expect(screen.getByRole('link',{name:'Overview',exact:true})).toBeTruthy();
   expect(screen.getByRole('link',{name:'Students',exact:true})).toBeTruthy();
   expect(screen.getByRole('button',{name:'Language tools',exact:true}).getAttribute('aria-expanded')).toBe('false');
   expect(screen.getByRole('link', { name: 'Curriculum & Lessons', exact: true })).not.toBe(null);
-  fireEvent.change(screen.getByRole('searchbox', { name: 'Find a page' }), { target: { value: 'does-not-exist' } });
-  expect(screen.getByText('No pages found')).not.toBe(null);
-  expect(screen.queryAllByRole('link')).toHaveLength(0);
+  expect(screen.queryByRole('searchbox')).toBeNull();
 });
 for (const [role, items] of [['educator', educatorNav], ['administrator', adminNav]]) {
   it(`retains every permitted ${role} destination exactly once`, () => {
@@ -45,7 +43,7 @@ it('contains keyboard focus in the mobile menu and restores page access on Escap
     const trigger = await screen.findByRole('button', { name: 'Open navigation', exact: true });
     fireEvent.click(trigger);
     const dialog = await screen.findByRole('dialog', { name: 'Workspace menu' });
-    expect(within(dialog).getByRole('searchbox', { name: 'Find a page' })).not.toBe(null);
+    expect(within(dialog).queryByRole('searchbox', { name: 'Find a page' })).toBeNull();
     expect(document.body.style.overflow).toBe('hidden');
     expect(document.querySelector('.workspace-body').hasAttribute('inert')).toBe(true);
     fireEvent.keyDown(window, { key: 'Escape' });

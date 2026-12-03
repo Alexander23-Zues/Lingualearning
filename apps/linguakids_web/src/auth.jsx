@@ -1,4 +1,5 @@
 import {schoolName} from "./repository";
+import {InstallApp} from "./install-app";
 import { uiText, useUiLanguage } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import { AnimalScene } from './art';
@@ -65,6 +66,7 @@ export function Landing() {
                 href="#/"
                 onClick={scroll("learn")}
               >{uiText("Explore the learning")}</a>
+              <InstallApp autoShow/>
             </div>
             <div className="hero-notes">
               <span><Icon name="check" size={16}/>{uiText(" English + Filipino")}</span>
@@ -150,8 +152,9 @@ export function Landing() {
     </div>
   );
 }
-export function AuthLayout({ title, subtitle, children }) {
+export function AuthLayout({ title, subtitle, children, installPrompt = false }) {
   useUiLanguage();
+  const {repository} = useApp();
   return (
     <main className="auth-layout public-auth-refresh">
       <aside className="auth-aside">
@@ -171,8 +174,11 @@ export function AuthLayout({ title, subtitle, children }) {
         <small>{uiText("Created for Grades 1–6 · Guided by educators")}</small>
       </aside>
       <section className="auth-main">
-        <Link className="back-link" to="/">
-          <Icon name="back" />{uiText(" Back to home")}</Link>
+        <div className="auth-install-tools">
+          <Link className="back-link" to="/">
+            <Icon name="back" />{uiText(" Back to home")}</Link>
+          {!repository.collection && <InstallApp autoShow={installPrompt}/>}
+        </div>
         <div className="auth-card">
           <span className="public-auth-emblem" aria-hidden="true"><Icon name="book" size={27}/></span>
           <h1>{title}</h1>
@@ -223,6 +229,7 @@ export function Login({ admin = false }) {
   }
   return (
     <AuthLayout
+      installPrompt={!admin}
       title={admin ? uiText("Administrator login") : uiText("Welcome back, educator")}
       subtitle={
         admin
